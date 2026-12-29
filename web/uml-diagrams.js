@@ -1,3 +1,4 @@
+import { classes as internalClasses } from './internal-flow.js';
 import { parts } from './component-flow.js';
 import { layout } from './layout.js';
 
@@ -73,6 +74,16 @@ const notes = {
     'Resolution::PossibilitySet',
     '子依存が等しく、候補列で連続する版をまとめた束です。採用した束は頂点の payload にも入ります。',
     resolution + 43,
+  ],
+  issue: [
+    'Resolution::Conflict',
+    '衝突した要求、原因となる要求の経路、現在の候補束や循環エラーを記録します。',
+    resolution + 20,
+  ],
+  unwind: [
+    'Resolution::UnwindDetails',
+    'スタック上の復元先と衝突の原因を保持します。state_index が −1 の場合は戻れる状態がありません。',
+    resolution + 74,
   ],
   graph: [
     'Molinillo::DependencyGraph(P, R)',
@@ -305,6 +316,108 @@ function classes() {
   ].join('');
 }
 
+function signalPath(d, active) {
+  return `<path class="link ${active}" d="${d}" marker-end="url(#uml-${active})"/><path d="${d}" pathLength="100" class="pulse ${active}"/>`;
+}
+// Route along the clear lanes between class boxes.
+function classPath([x, y], [u, v], pitch, half, height) {
+  const dx = Math.sign(u - x),
+    dy = Math.sign(v - y);
+  if (!dx && !dy) return `M${x - half} ${y + 15}h-15v-30h15`;
+  if (!dy && Math.abs(x - u) === 250) return `M${x + dx * half} ${y}H${u - dx * half}`;
+  const lane = y + ((dy || -1) * pitch) / 2;
+  const start = `M${x} ${y + (dy || -1) * height}V${lane}`;
+  if (Math.abs(y - v) <= pitch) return start + `H${u}V${v - (dy || 1) * height}`;
+  const side = dx || (u === 125 ? -1 : 1);
+  return start + `H${u - side * 125}V${v}H${u - side * half}`;
+}
+
+function internalReplay(event, frame, compact) {
+  const { from, to, title, detail, alert } = frame;
+  const cols = compact ? 2 : 4,
+    pitch = compact ? 90 : 119,
+    half = 104,
+    height = compact ? 31 : 39;
+  const grid = compact
+    ? [
+        'resolution',
+        'state',
+        'dependency',
+        'trial',
+        'set',
+        'graph',
+        'issue',
+        'unwind',
+        'log',
+        'action',
+        'vertex',
+        'edge',
+      ]
+    : [
+        'dependency',
+        'trial',
+        'set',
+        'vertex',
+        'state',
+        'resolution',
+        'graph',
+        'edge',
+        'unwind',
+        'issue',
+        'log',
+        'action',
+      ];
+  const centers = {},
+    pieces = [];
+  for (const [i, key] of grid.entries()) {
+    const x = ((i % cols) + 0.5) * 250,
+      y = (Math.floor(i / cols) + 0.5) * pitch;
+    centers[key] = [x, y];
+    const [name, role] = internalClasses[key];
+    const active = key === to;
+    const tone = active ? (alert ? 'coral' : 'mint') : key === from ? 'blue' : 'idle';
+    const caption = active ? '●  ' + role : key === from ? '実行元' : role;
+    pieces.push(
+      group(
+        key,
+        box(x - half, y - height, 2 * half, 2 * height, 'face', 8) +
+          txt(x, y - 4, name, 'code bold') +
+          txt(x, y + 18, caption, 'small'),
+        tone + ' participant',
+      ),
+    );
+  }
+  pieces.push(
+    signalPath(classPath(centers[from], centers[to], pitch, half, height), alert ? 'warning' : 'signal'),
+  );
+  const y = (pitch * grid.length) / cols,
+    w = cols * 250;
+  const route =
+    from === to ? internalClasses[to][0] : internalClasses[from][0] + ' → ' + internalClasses[to][0];
+  pieces.push(
+    box(15, y, w - 30, 145, 'readout', 10),
+    txt(34, y + 27, route, 'readout-route', 'start'),
+    txt(w - 34, y + 27, compact ? '模式再生' : '内部操作の記録  /  時間は模式的', 'readout-time', 'end'),
+    txt(34, y + 58, title, 'readout-title', 'start'),
+    txt(34, y + 85, short(detail, compact ? 29 : 63), 'readout-text', 'start'),
+  );
+  const stack = event.stack ?? [],
+    n = compact ? 7 : 20;
+  const count = event.graph?.length ?? 0;
+  pieces.push(
+    txt(34, y + 121, `記録時　頂点 ${count}　スタック ${stack.length} 段`, 'readout-time', 'start'),
+  );
+  if (stack.length > n) pieces.push(txt(259, y + 122, '…', 'readout-text'));
+  stack.slice(-n).forEach((s, i) => {
+    const x = 275 + 27 * i;
+    pieces.push(
+      box(x, y + 104, 22, 24, s.type === 'D' ? 'stack-d' : 'stack-p', 4),
+      txt(x + 11, y + 121, s.type, 'code bold'),
+    );
+  });
+  if (!compact) pieces.push(txt(w - 34, y + 121, 'D  要求    P  試行', 'readout-time', 'end'));
+  return { body: pieces.join(''), w, h: y + 160, selected: to };
+}
 function internals() {
   return [
     type(
@@ -636,9 +749,7 @@ function components(frame, compact) {
         txt(362, 342, 'engine.wasm', 'member', 'start'),
         txt(972, 342, 'Crystal', 'small', 'end'),
       ];
-  function connection(d) {
-    return `<path class="link ${active}" d="${d}" marker-end="url(#uml-${active})"/><path d="${d}" pathLength="100" class="pulse ${active}"/>`;
-  }
+  const connection = (d) => signalPath(d, active);
   for (const [a, b, route, name, x, y] of channels) {
     const forward = from === a && to === b;
     const backward = from === b && to === a;
@@ -814,6 +925,7 @@ export const diagrams = {
   classes: { name: 'クラス図', topic: 'Shards と Molinillo の接点', render: classes, initial: 'solver' },
   internals: {
     name: 'クラス図・内部',
+    live: true,
     topic: '探索スタックと依存グラフ',
     render: internals,
     initial: 'state',
@@ -869,9 +981,11 @@ export function diagram(id, event, frame, compact = false) {
     selected = initial,
   } = id === 'objects'
     ? render(event)
-    : id === 'components'
-      ? render(frame, compact)
-      : { body: render(), selected: id === 'activity' ? event?.kind : initial };
+    : id === 'internals' && frame
+      ? internalReplay(event, frame, compact)
+      : id === 'components'
+        ? render(frame, compact)
+        : { body: render(), selected: id === 'activity' ? event?.kind : initial };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" aria-label="${topic}">${defs}${body}</svg>`;
   return { svg, w, h, selected, lookup: (key) => details[key] ?? notes[key] };
 }

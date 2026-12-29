@@ -498,3 +498,23 @@
     max-width: 55%;
   }
 }
+#uml-canvas .participant.blue .face {
+  fill: #e6f0fd;
+  stroke-width: 2.5;
+}
+#uml-canvas .participant .small {
+  fill: var(--tone);
+}
+#uml-canvas .stack-d {
+  fill: #b5d6fd;
+}
+#uml-canvas .stack-p {
+  fill: #7eeac5;
+}
+#uml #uml-next-use {
+  font-size: 12px;
+  padding: 3px 7px;
+  background: var(--light);
+  color: var(--teal);
+  margin-left: 9px;
+}

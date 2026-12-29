@@ -79,19 +79,39 @@ def build(wasm):
          'specification_provider.sort_dependencies(dependencies, activated, conflicts).tap { |v| Capture.call("sort_dependencies", dependencies.join(", "), v.map(&.to_s)) }'),
     ])
     instrument(BUILD / "molinillo/src/molinillo/resolution.cr", [
+        ("        start_resolution\n", '        Capture.track("begin", "push_initial_state")\n        start_resolution\n'),
+        ("            st.pop_possibility_state.tap", '            Capture.track("pop", st.requirement.to_s)\n            st.pop_possibility_state.tap'),
+        ("                states.push(s)", '                Capture.track("push_p", s.requirement.to_s)\n                states.push(s)'),
+        ("          states.push(state).tap", '          Capture.track("push_d", state.requirement.to_s)\n          states.push(state).tap'),
+        ("        possibilities = possibilities_for_requirement(new_requirement)\n",
+         '        possibilities = possibilities_for_requirement(new_requirement)\n        Capture.track("sets", "#{new_requirement}  #{possibilities.size}") if new_requirement\n'),
+        ("        existing_vertex = activated.vertex_named!(name)",
+         '        existing_vertex = activated.vertex_named!(name)\n        Capture.track(existing_vertex.payload ? "intersect" : "select", name.to_s)'),
+        ("        conflicts[name.not_nil!] = Conflict", '        Capture.track("conflict", requirement.to_s)\n        conflicts[name.not_nil!] = Conflict'),
+        ("        current_conflict = conflicts[name]", '        Capture.track("inspect", name.to_s)\n        current_conflict = conflicts[name]'),
+        ("        details_for_unwind = build_details_for_unwind\n",
+         '        details_for_unwind = build_details_for_unwind\n        Capture.track("target", details_for_unwind.state_index.to_s)\n        snapshot("conflict", details_for_unwind)\n        Capture.rewinding = true\n'),
+        ("          sliced_states = states.delete_at", '          Capture.track("cut", states.size.to_s)\n          sliced_states = states.delete_at'),
+        ("          activated.rewind_to(sliced_states", '          Capture.track("restore", states.size.to_s)\n          activated.rewind_to(sliced_states'),
+        ("        activated.tag(:swap)", '        Capture.track("swap", possibility.to_s)\n        activated.tag(:swap)'),
+        ("        activated.rewind_to(:swap)", '        activated.rewind_to(:swap)\n        Capture.track("unswap", name.to_s)'),
+        ("          activated.set_payload(vertex.name, latest_version)",
+         '          Capture.track("pick", latest_version.to_s)\n          activated.set_payload(vertex.name, latest_version)'),
         ("start_resolution\n\n        while", 'start_resolution\n        snapshot("start")\n\n        while'),
         ("          process_topmost_state\n", '          snapshot("try")\n          process_topmost_state\n'),
         ("        resolve_activated_specs\n", '        resolve_activated_specs.tap { snapshot("final") }\n'),
-        ("        details_for_unwind = build_details_for_unwind",
-         '        details_for_unwind = build_details_for_unwind\n        snapshot("conflict", details_for_unwind)\n        Capture.rewinding = true'),
         ("          filter_possibilities_after_unwind(details_for_unwind)",
          '          Capture.rewinding = false\n          filter_possibilities_after_unwind(details_for_unwind)\n          snapshot("rewind", details_for_unwind)'),
         ("          new_requirements = requirements.dup", '          snapshot("filter")\n          new_requirements = requirements.dup'),
         ("        push_state_for_requirements(requirements + nested_dependencies",
          '        snapshot("activate", extra: nested_dependencies)\n        push_state_for_requirements(requirements + nested_dependencies'),
     ])
+    instrument(BUILD / "molinillo/src/molinillo/state.cr", [
+        ("      PossibilityState(R, S).new(", '      Capture.track("trial", requirement.to_s)\n      PossibilityState(R, S).new('),
+    ])
     instrument(BUILD / "molinillo/src/molinillo/dependency_graph/log.cr", [
-        ("    action.down(graph)", "    Capture.undo(action) if Capture.rewinding\n    action.down(graph)"),
+        ("    action.up(graph)", '    Capture.action("up", action)\n    action.up(graph)'),
+        ("    action.down(graph)", '    Capture.action("down", action)\n    Capture.undo(action) if Capture.rewinding\n    action.down(graph)'),
     ])
     env = os.environ.copy()
     std = subprocess.check_output(["crystal", "env", "CRYSTAL_PATH"], text=True).strip()

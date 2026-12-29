@@ -1,3 +1,4 @@
+import { internalFlow } from './internal-flow.js';
 import { kinds } from './events.js';
 import { solveFlow, auditFlow } from './component-flow.js';
 import { requestAudit } from './audit-client.js';
@@ -44,12 +45,26 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     const event = trace[at];
     const current = id === 'activity' && event && key === event.kind;
     const detail = current ? observation(event) : '';
-    const frame = components() ? frames[cursor] : undefined;
+    const frame = animated() ? frames[cursor] : undefined;
     let explanation = detail + description;
     if (frame && key === frame.to && !inspect) {
       explanation = frame.title + '　' + frame.detail;
-      if (frame.from === 'resolution' && frame.to === 'resolution')
+      if (id === 'internals') explanation = frame.detail + '　' + description;
+      if (components() && frame.from === 'resolution' && frame.to === 'resolution')
         explanation = observation(event) + kinds[event.kind][1] + '。';
+    }
+    const nextUse = $('next-use');
+    nextUse.hidden = true;
+    if (inspect && frame && id === 'internals') {
+      const involved = (f) => f.from === key || f.to === key;
+      const next = frames.findIndex((f, i) => i > cursor && involved(f));
+      const target = next < 0 ? frames.findIndex(involved) : next;
+      nextUse.hidden = target < 0 || target === cursor;
+      nextUse.textContent = next < 0 ? '最初の登場へ' : '次の登場へ';
+      nextUse.onclick = () => {
+        move(target);
+        select(key, true);
+      };
     }
     $('description').textContent = explanation;
     $('note').scrollTop = 0;
@@ -62,10 +77,10 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     if (!dialog.open || !drawing) return;
     const { w, h } = drawing;
     const fit = Math.min((canvas.clientWidth - 10) / w, (canvas.clientHeight - 10) / h, 1.5);
-    scale =
-      zoom === 0
-        ? fit
-        : (zoom ?? Math.max(components() ? Math.min(0.68, (canvas.clientWidth - 10) / w) : 0.82, fit));
+    const minScale = animated()
+      ? Math.min(id === 'internals' ? 0.58 : 0.68, (canvas.clientWidth - 10) / w)
+      : 0.82;
+    scale = zoom === 0 ? fit : (zoom ?? Math.max(minScale, fit));
     const svg = canvas.firstElementChild;
     svg.style.width = w * scale + 'px';
     svg.style.height = h * scale + 'px';
@@ -74,7 +89,7 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
   }
   const portrait = matchMedia('(max-width: 660px)');
   portrait.addEventListener('change', () => {
-    if (dialog.open && components()) render();
+    if (dialog.open && animated()) render();
   });
   new ResizeObserver(resize).observe(canvas);
   function magnify(factor) {
@@ -95,9 +110,10 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     timer,
     cancelAudit;
   const components = () => id === 'components';
+  const animated = () => components() || id === 'internals';
   const checking = () => components() && mode.value === 'audit';
-  const length = () => (components() ? frames.length : trace.length);
-  const currentStep = () => (components() ? cursor : at);
+  const length = () => (animated() ? frames.length : trace.length);
+  const currentStep = () => (animated() ? cursor : at);
 
   function pause() {
     clearInterval(timer);
@@ -108,7 +124,7 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
   }
   function seek(n) {
     if (n < 0 || n >= length()) return;
-    if (components()) {
+    if (animated()) {
       cursor = n;
       at = frames[n].index ?? at;
     } else at = n;
@@ -128,7 +144,7 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
   }
   function render() {
     const event = trace[at];
-    const frame = components() ? frames[cursor] : undefined;
+    const frame = animated() ? frames[cursor] : undefined;
     const live = diagrams[id].live && length() > 0;
     $('steps').hidden = !live;
     if (live) {
@@ -173,6 +189,12 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     cancel();
     frames = [];
     if (!trace.length) return render();
+    if (id === 'internals') {
+      if (mode.value === 'static') return render();
+      const steps = internalFlow(trace, mode.value);
+      if (!steps.length) return render();
+      return begin(steps);
+    }
     if (!checking()) {
       begin(solveFlow(recording(), body(), mode.value === 'calls'));
       return;
@@ -193,14 +215,23 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
   function show(key) {
     cancel();
     id = key;
-    mode.hidden = !components();
+    mode.hidden = !animated();
+    if (animated()) {
+      mode.setAttribute('aria-label', diagrams[id].name + 'の再生内容');
+      for (const option of mode.options) {
+        option.hidden = components() !== ['solve', 'calls', 'audit'].includes(option.value);
+        option.disabled =
+          option.hidden || (option.value === 'conflicts' && !trace.some((e) => e.kind === 'conflict'));
+      }
+      mode.value = components() ? 'solve' : 'overview';
+    }
     frames = [];
     zoom = undefined;
     for (const [name, button] of buttons) button.setAttribute('aria-pressed', name === id);
     buttons.get(id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
     $('topic').textContent = diagrams[id].topic;
     canvas.scrollTo(0, 0);
-    if (components()) loadFlow();
+    if (animated()) loadFlow();
     else render();
     // A scenario fragment such as #pr15 must survive opening the atlas.
     if (!location.hash || location.hash.startsWith('#uml')) history.replaceState(null, '', '#uml/' + id);
@@ -275,7 +306,7 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
       if (!dialog.open) return;
       trace = events();
       at = position();
-      if (components()) loadFlow();
+      if (animated()) show(id);
       else if (diagrams[id].live) render();
     },
   };

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execute } from './web/engine.js';
 import { diagram, diagrams } from './web/uml-diagrams.js';
 import { solveFlow } from './web/component-flow.js';
+import { internalFlow, classes } from './web/internal-flow.js';
 import { changedChecks, exclusions, orderSources, orderSummary } from './web/diagnostics.js';
 
 const wasm = await WebAssembly.compile(readFileSync(process.argv[2]));
@@ -11,10 +12,49 @@ const cases = JSON.parse(readFileSync('web/examples.json'));
 const compare = process.argv.includes('--compare');
 const encoder = new TextEncoder();
 
+function checkInternalFlow(events) {
+  for (const mode of ['overview', 'detail', 'conflicts']) {
+    const frames = internalFlow(events, mode);
+    const expected = events.flatMap((e, i) =>
+      mode !== 'conflicts' || ['conflict', 'rewind'].includes(e.kind) ? [i] : [],
+    );
+    assert.deepEqual([...new Set(frames.map((f) => f.index))], expected);
+    for (const f of frames) {
+      assert.ok(classes[f.from] && classes[f.to]);
+      const view = diagram('internals', events[f.index], f, mode === 'detail');
+      assert.equal(view.selected, f.to);
+      assert.ok(view.lookup(f.to));
+      assert.match(view.svg, /class="pulse (signal|warning)"/);
+      assert.doesNotMatch(view.svg, /NaN|undefined/);
+    }
+  }
+  for (const e of events.slice(1)) {
+    assert.equal(e.omitted, 0);
+    assert.ok(e.interactions.length || (e.kind === 'final' && !e.graph.length));
+    if (e.kind === 'try') {
+      const ops = e.interactions.map(([op]) => op);
+      assert.deepEqual(
+        ops.filter((op) => ['pop', 'trial', 'push_p'].includes(op)),
+        ['pop', 'trial', 'push_p'],
+      );
+    }
+    if (e.kind === 'conflict') assert.deepEqual(e.interactions.at(-1), ['target', String(e.target)]);
+    if (e.kind === 'rewind') {
+      const swap = e.interactions.findIndex(([op]) => op === 'swap');
+      const restored = e.interactions.slice(0, swap < 0 ? undefined : swap);
+      assert.deepEqual(
+        restored.filter(([op, arg]) => op === 'down' && arg !== 'Tag').map(([, arg]) => arg),
+        e.undo,
+      );
+    }
+  }
+}
+
 async function solve(source, command = 'install', dev = true) {
   const input = encoder.encode(JSON.stringify({ source, command, dev }));
   const data = await execute(wasm, input);
   if (data.events?.length) {
+    checkInternalFlow(data.events);
     for (const detailed of [false, true]) {
       const frames = solveFlow(data, JSON.stringify({ source, command, dev }), detailed);
       assert.equal(frames[0].from, 'app');
@@ -92,6 +132,12 @@ for (const [index, example] of cases.entries()) {
       checkDiagrams(data.events);
       const last = data.events.at(-1);
       if (example.id === 'pr15') {
+        const conflictFrames = internalFlow(data.events, 'conflicts');
+        assert.ok(
+          conflictFrames.some((f) => f.title === 'tag(:swap)' && f.detail.includes('2.0.0.beta')),
+        );
+        assert.match(conflictFrames.at(-1).detail, /復元先なし.*false から true/);
+        assert.ok(!conflictFrames.some((f) => f.title === 'states.delete_at'));
         // Pin the order-dependent bug in 0.2.2, including the observation that explains it.
         const [, swapped] = orderSources(example);
         const other = await solve(swapped, command, dev);

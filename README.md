@@ -37,7 +37,18 @@ GitHub Pages は main への push 時に同梱の Wasm をテストし、`web/` 
 | 未採用から仮採用、確定までの頂点の変化 | [状態マシン図](https://kojix2.github.io/shards-observatory/#uml/states) |
 | Observatory の使い方、Worker の役割、配信と実行の場所 | [ユースケース図](https://kojix2.github.io/shards-observatory/#uml/usecases)・[コンポーネント図](https://kojix2.github.io/shards-observatory/#uml/components)・[配置図](https://kojix2.github.io/shards-observatory/#uml/deployment) |
 
-緑の丸が付く 3 枚は直近の実行記録と連動します。再生速度は 0.5〜4 倍で、左右キーで 1 ステップずつ進めたり戻したりできます。「記録へ移動」で本画面の位置も変わります。閉じるだけなら元の位置を保ちます。リンクは図の種類だけを指定し、編集中の YAML や再生位置は含みません。
+緑の丸が付く 4 枚は直近の実行記録と連動します。再生速度は 0.5〜4 倍で、左右キーで 1 ステップずつ進めたり戻したりできます。「記録へ移動」で本画面の位置も変わります。閉じるだけなら元の位置を保ちます。リンクは図の種類だけを指定し、編集中の YAML や再生位置は含みません。
+
+### Molinillo の内部を追う
+
+[内部クラス図](https://kojix2.github.io/shards-observatory/#uml/internals) では 12 クラスの連携を再生します。クラスを選ぶと一時停止し、「次の登場へ」でそのクラスが関わる操作を順に追えます。
+
+- **主な連携** では Resolution が DependencyState から候補束を取り出し、PossibilityState で試し、DependencyGraph に反映する流れを追います。
+- **全操作をたどる** では記録したタグの作成、Log と Action による変更の適用・取り消しも表示します。
+- **衝突と巻き戻し** では衝突と復元の記録に絞ります。最初の例は LOOP 5 で palette の条件が衝突します。候補を一時的に入れ替える `tag(:swap)` と、復元先を決めてスタックを 10 段から 1 段に縮める `states.delete_at` の違いを確認できます。衝突のない例では選択できません。
+- **静止クラス図** では継承関係と主なメンバーを確認できます。
+
+Wasm の観測点で操作順を記録し、呼び出しや変更対象との関係を矢印で示します。表示する頂点数とスタックは各イベントの記録時点の値です。D は DependencyState、P は PossibilityState です。1 回の操作を複数の矢印に分けることがあります。内部操作の記録は 1 イベントにつき 256 件までで、超えた件数は図中に表示します。
 
 ### コンポーネントの動きを追う
 

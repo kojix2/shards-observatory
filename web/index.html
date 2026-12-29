@@ -135,6 +135,10 @@
           <option value="solve">依存解決</option>
           <option value="calls">問い合わせを詳しく</option>
           <option value="audit">全探索で検証</option>
+          <option value="overview">主な連携</option>
+          <option value="detail">全操作をたどる</option>
+          <option value="conflicts">衝突と巻き戻し</option>
+          <option value="static">静止クラス図</option>
         </select>
         <button id="uml-minus" aria-label="縮小">−</button>
         <button id="uml-fit" title="図全体を表示">全体</button>
@@ -158,6 +162,7 @@
       <div id="uml-note" aria-live="polite">
         <strong id="uml-name"></strong>
         <a id="uml-source" target="_blank" rel="noopener">ソース ↗</a>
+        <button id="uml-next-use" hidden>次の登場へ</button>
         <p id="uml-description"></p>
       </div>
     </dialog>
@@ -176,6 +181,10 @@
         で記録を移動できます。Space で再生・停止、Shift + ← → で周を移動します。
       </p>
       <h3>UML 図鑑</h3>
+      <p>
+        「クラス図・内部」では Molinillo
+        のクラスを選んで「次の登場へ」で追跡できます。「衝突と巻き戻し」で一時検査と実際の復元を比較してください。矢印は操作の実行元と対象を結び、頂点数とスタックはイベント記録時点の値を示します。
+      </p>
       <p>
         コンポーネント図では、直近の実行を再生して青い送信元から緑の受信先へデータが渡る様子を追えます。赤は不適合や衝突などを示します。「問い合わせを詳しく」で個々の呼び出しを、「全探索で検証」で検証用
         Worker の処理を確認できます。再生間隔は説明用です。

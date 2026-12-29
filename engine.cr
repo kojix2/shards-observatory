@@ -89,6 +89,12 @@ class Molinillo::DependencyGraph::Action(P, R)
   end
 end
 
+class Molinillo::DependencyGraph::Tag(P, R)
+  def undo_label : String?
+    "Tag"
+  end
+end
+
 class Molinillo::DependencyGraph::SetPayload(P, R)
   def undo_label : String?
     "SetPayload  #{name}"
@@ -112,6 +118,23 @@ module Capture
   class_property rewinding = false
   class_getter undone = [] of String
   class_getter queries = [] of JSON::Any
+  class_getter interactions = [] of Tuple(String, String)
+  class_property omitted = 0
+
+  # Keep only the solver's activated graph, excluding Shards' lock graph.
+  # Truncate this optional view independently of the solver and the audit.
+  def self.track(operation : String, detail : String)
+    return if events.empty?
+    if interactions.size < 256
+      interactions << {operation, detail}
+    else
+      self.omitted += 1
+    end
+  end
+
+  def self.action(direction, action)
+    track(direction, action.undo_label || "Action")
+  end
 
   def self.inputs(deps, base)
     events << JSON.parse({kind: "input", requests: deps.map(&.to_s),
@@ -124,7 +147,7 @@ module Capture
   end
 
   def self.undo(action)
-    action.undo_label.try { |label| undone << label }
+    action.undo_label.try { |label| undone << label unless label == "Tag" }
   end
 end
 
@@ -152,10 +175,13 @@ class Molinillo::Resolver::Resolution(R, S)
       paths: details.try(&.requirement_trees.map(&.map(&.to_s))),
       cycle: conflicts[name]?.try(&.underlying_error.try(&.message)),
       undo: Capture.undone, queries: Capture.queries,
+      interactions: Capture.interactions, omitted: Capture.omitted,
     }
     Capture.events << JSON.parse(event.to_json)
     Capture.undone.clear
     Capture.queries.clear
+    Capture.interactions.clear
+    Capture.omitted = 0
   end
 end
 
