@@ -2,5 +2,7 @@
   "name": "shards-observatory",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --experimental-wasm-exnref test-wasm.mjs web/engine.wasm" }
+  "scripts": {
+    "test": "node --experimental-wasm-exnref test-wasm.mjs web/engine.wasm && node --experimental-wasm-exnref test-audit.mjs"
+  }
 }

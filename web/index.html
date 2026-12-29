@@ -29,12 +29,14 @@
           >Molinillo 0.2.2</a
         >
       </div>
+      <button id="verify" aria-haspopup="dialog" disabled>全探索で検証</button>
       <button id="help">使い方 <kbd>?</kbd></button>
     </header>
     <main>
       <aside id="inputs">
         <div class="bar">
           <h2><i data-icon="code"></i> 実験設定</h2>
+          <button id="restore-audit" hidden>検証前の入力へ</button>
           <button id="reset">元に戻す</button>
         </div>
         <div class="settings">
@@ -100,6 +102,7 @@
         </div>
         <div id="explain" aria-live="polite"></div>
         <nav id="tabs" aria-label="観測内容">
+          <button data-view="orders" aria-pressed="false" hidden>順序比較</button>
           <button data-view="details" aria-pressed="true">候補と条件</button>
           <button data-view="stack">スタック</button>
           <button data-view="calls">Shards 呼び出し</button>
@@ -116,12 +119,35 @@
         <div id="trace"></div>
       </aside>
     </main>
+    <dialog id="audit" aria-labelledby="audit-title">
+      <div class="audit-head">
+        <h2 id="audit-title">全探索で検証</h2>
+        <button id="close-audit" aria-label="閉じる">×</button>
+      </div>
+      <div id="audit-content"></div>
+    </dialog>
     <dialog id="guide">
       <form method="dialog"><button aria-label="閉じる">×</button></form>
       <h2>Shards と Molinillo を観察する</h2>
       <p>
         例を選ぶと実行し、最初の衝突または絞り込みで停止します。再生ボタンと ← →
         で記録を移動できます。Space で再生・停止、Shift + ← → で周を移動します。
+      </p>
+      <h3>PR #15 の再現</h3>
+      <p>
+        「順序比較」は同じ Molinillo 0.2.2 で直接依存の順だけを変えた2回の記録です。
+        セルを選ぶと、その順序の YAML とグラフに切り替わります。 「候補と条件」で除外した版を、「Shards
+        呼び出し」で適合判定を確認できます。 YAML
+        を編集して実行すると単独の実験になります。「元に戻す」で比較を再開できます。
+      </p>
+      <h3>全探索で検証</h3>
+      <p>
+        編集中の YAML を実行し、完成したグラフ上の全解と照合します。通常依存と有効な開発依存の
+        各グループ内で直接要求を並べ替えます。複数の正しい解のうち、選んだ版だけが違う場合は許容します。
+      </p>
+      <p>
+        「解を失った試行」は、その候補の束で完成できた解の減少です。別の枝で解決できることもあります。
+        反例が見つかると、同じ種類の不一致を残して入力を縮めます。再生後は「検証前の入力へ」で復元できます。
       </p>
       <h3>実験用 YAML</h3>
       <p>

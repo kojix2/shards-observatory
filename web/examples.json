@@ -33,5 +33,11 @@
     "title": "依存の上書き",
     "hint": "overrides の2行を削除して、子依存の条件がどう変わるか観察してください。",
     "source": "dependencies:\n  ui: \"*\"\n  client: \"*\"\noverrides:\n  net: \"= 2.0.0\"\n\ncatalog:\n  ui:\n    1.0.0:\n      net: \"~> 1.0\"\n  client:\n    1.0.0:\n      net: \"~> 2.0\"\n  net:\n    1.0.0: {}\n    2.0.0: {}\n"
+  },
+  {
+    "id": "pr15",
+    "title": "PR #15 · 依存順で変わる判定",
+    "hint": "「順序比較」の各セルから、b の仮採用と d の要求が加わる順序を見比べてください。",
+    "source": "dependencies:\n  c: \"1.0.0\"\n  a: \"1.0.0\"\n\ncatalog:\n  c:\n    1.0.0:\n      b: \">= 1.0.0\"\n  a:\n    1.0.0:\n      d: \"1.0.0\"\n  d:\n    1.0.0:\n      b: \"= 2.0.0.beta\"\n  b:\n    1.0.0: {}\n    2.0.0.beta: {}\n"
   }
 ]

@@ -8,6 +8,7 @@ wasm:
 
 test-web:
 	node --experimental-wasm-exnref test-wasm.mjs web/engine.wasm
+	node --experimental-wasm-exnref test-audit.mjs
 
 .build/engine: engine.cr build.py
 	python3 build.py
@@ -15,3 +16,4 @@ test-web:
 test: .build/engine
 	python3 test.py
 	node --experimental-wasm-exnref test-wasm.mjs web/engine.wasm --compare
+	node --experimental-wasm-exnref test-audit.mjs

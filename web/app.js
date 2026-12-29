@@ -1,5 +1,7 @@
 import { draw } from './graph.js';
 import { solve } from './solver.js';
+import { setupAudit } from './audit-view.js';
+import { changedChecks, exclusions, orderSources, orderSummary } from './diagnostics.js';
 
 const $ = (id) => document.getElementById(id);
 const escape = (value) =>
@@ -48,6 +50,7 @@ const label = (e) =>
 const destination = (e) => e.stack[e.target]?.req;
 let examples,
   result,
+  orders,
   previousResult,
   timer,
   requestId = 0;
@@ -56,6 +59,8 @@ let index = 0,
   view = 'details',
   selected = null,
   lastInput;
+let auditBackup,
+  branchLosses = [];
 const events = () => result?.events ?? [];
 const event = () => events()[index];
 function describe(e) {
@@ -82,10 +87,12 @@ function describe(e) {
           : '候補がありません。衝突を記録します。')
       );
     case 'activate': {
+      const removed = exclusions(events(), index);
       const children = vertices(e)
         .find((v) => v.name === e.name)
         .edges.map((edge) => edge.to + ' ' + edge.req);
       return (
+        (removed.length ? sets(removed) + ' を適合判定で除外。' : '') +
         e.name +
         ' に ' +
         sets(current(e, e.name)) +
@@ -100,6 +107,15 @@ function describe(e) {
         item + ' との照合後、' + sets(current(e, e.name)) + ' が残りました。このまま次の要求に進みます。'
       );
     case 'conflict': {
+      const [changed] = changedChecks(events(), index);
+      if (changed) {
+        return (
+          changed.argument +
+          ' の判定は LOOP ' +
+          events()[changed.index].loop +
+          ' で false、衝突の調査時は true。除外した版は仮採用の集合に戻っていません。'
+        );
+      }
       const reason = e.cycle
         ? '辺の追加で循環が生じます。'
         : !candidate(e).length
@@ -166,6 +182,36 @@ function table(headers, rows, target = -1) {
 const text = (s) => '<p>' + escape(s) + '</p>';
 const block = (s) => '<pre>' + escape(s) + '</pre>';
 const prefix = () => events().slice(0, index + 1);
+function orderView() {
+  const rows = orders.map(({ data }) => orderSummary(data));
+  const headers = rows[0].steps.map(({ index }) => 'LOOP ' + orders[0].data.events[index].loop);
+  const body = rows.map((row, i) => {
+    const data = orders[i].data;
+    const active = data === result;
+    const cell = (at, label, step = false) => {
+      const pressed = active && at === index && (step || data.events[at].kind === 'final');
+      return `<td><button data-order="${i}" data-at="${at}" aria-pressed="${pressed}"
+        aria-label="${escape(row.roots + ' ' + label)}">${escape(label)}</button></td>`;
+    };
+    return `<tr class="${active ? 'active' : ''} ${data.error ? 'failed' : ''}">
+      ${cell(row.steps[0].index, row.roots)}
+      ${row.steps.map((s) => cell(s.index, s.label, true)).join('')}
+      ${cell(data.events.length - 1, row.outcome)}
+    </tr>`;
+  });
+  return `<div class="order-title"><strong>b 2.0.0.beta</strong>直接依存の順だけを変更
+    <a target="_blank" rel="noopener" href="https://github.com/crystal-lang/crystal-molinillo/pull/15">PR #15 ↗</a>
+    </div>
+    <div class="order-scroll"><table id="order-table"><thead><tr>
+      ${['記述順', ...headers, '結果'].map((label) => '<th>' + label + '</th>').join('')}
+    </tr></thead><tbody>${body.join('')}</tbody></table></div>
+    <p>Shards は d が β を明示すると <a target="_blank" rel="noopener"
+      href="https://github.com/crystal-lang/shards/blob/7db0af7a0b098f3da62c3b180ebf03a9be293d12/src/molinillo_solver.cr#L234-L243">β を許可</a>します。先に b を仮採用すると、Molinillo の
+      <a target="_blank" rel="noopener"
+      href="https://github.com/crystal-lang/crystal-molinillo/blob/v0.2.2/src/molinillo/resolution.cr#L689-L694">select!</a>
+      が β を除外し、後から要求が加わっても候補に戻りません。</p>`;
+}
+
 function details(e) {
   const name = selected || e.name;
   const input = events()[0];
@@ -184,6 +230,22 @@ function details(e) {
   const roots = input.requests.filter((req) => req.startsWith(name + ' '));
   const locks = input.locks.filter((req) => req.startsWith(name + ' ')).map((req) => 'lock → ' + req);
   let html = '';
+  if (name === e.name) {
+    const removed = exclusions(events(), index);
+    if (removed.length) {
+      html += '<p class="diagnosis">仮採用時に除外　' + escape(sets(removed)) + '</p>';
+    }
+    for (const change of changedChecks(events(), index)) {
+      html +=
+        '<p class="diagnosis">' +
+        escape(change.argument) +
+        '　<button data-at="' +
+        change.index +
+        '">LOOP ' +
+        events()[change.index].loop +
+        ' で除外 ↖</button>　false → true（衝突の調査時）</p>';
+    }
+  }
   if (name === e.name && e.cycle) html += block(e.cycle);
   else if (name === e.name && previous.length && ['filter', 'conflict'].includes(e.kind)) {
     html +=
@@ -231,6 +293,7 @@ function comparison() {
   );
 }
 function inspectView(e) {
+  if (view === 'orders') return orderView();
   if (view === 'details') return details(e);
   if (view === 'result') {
     if (result.error) return comparison() + text('解決失敗') + block(result.error);
@@ -287,6 +350,7 @@ function inspect() {
     .querySelectorAll('[data-view]')
     .forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === view));
   $('inspector').innerHTML = inspectView(event());
+  syncOrderButtons();
   $('inspector').scrollTop = 0;
 }
 function graph() {
@@ -315,7 +379,9 @@ function renderTrace() {
         kinds[e.kind][0] +
         '</b><span>' +
         escape(label(e)) +
-        '</span></button>'
+        '</span>' +
+        (branchLosses.some((l) => l.index === i) ? '<em>解を除外</em>' : '') +
+        '</button>'
       );
     })
     .join('');
@@ -339,7 +405,12 @@ function seek(i) {
   const top = row.getBoundingClientRect().top - trace.getBoundingClientRect().top;
   if (top < 0 || top > trace.clientHeight - row.offsetHeight)
     trace.scrollTop += top - trace.clientHeight / 2;
-  const heading = e.kind === 'conflict' && e.target < 0 ? '解決不能' : kinds[e.kind][1];
+  const heading =
+    e.kind === 'conflict' && e.target < 0
+      ? orders
+        ? 'この順序では解決に失敗'
+        : '解決に失敗'
+      : kinds[e.kind][1];
   $('explain').className = e.kind === 'conflict' ? 'warn' : '';
   const remaining = e.kind === 'input' ? e.requests : e.pending;
   $('explain').innerHTML =
@@ -353,6 +424,22 @@ function seek(i) {
     '<p class="pending-list">' +
     escape('未処理　' + (remaining.join('　·　') || 'なし')) +
     '</p>';
+  const loss = branchLosses.find((l) => l.index === index);
+  if (loss) {
+    $('explain').className = 'warn';
+    $('explain')
+      .querySelector('p')
+      .insertAdjacentHTML(
+        'beforebegin',
+        '<p class="branch-loss">全探索　' +
+          escape(loss.name + ' ' + loss.versions.join(', ')) +
+          ' を含む解を除外。試行中の枝で ' +
+          loss.before +
+          ' → ' +
+          loss.after +
+          ' 件</p>',
+      );
+  }
   $('explain').scrollTop = 0;
   graph();
   inspect();
@@ -397,13 +484,42 @@ function edit() {
     .join('\n');
   syncEditor();
   $('dirty').textContent = payload() === lastInput ? '' : '未反映';
+  $('restore-audit').disabled = payload() !== lastInput;
+  syncOrderButtons();
 }
-async function run(fresh = false) {
+function syncOrderButtons() {
+  if (view !== 'orders') return;
+  const dirty = payload() !== lastInput;
+  $('inspector')
+    .querySelectorAll('[data-order]')
+    .forEach((button) => {
+      button.disabled = dirty && orders[button.dataset.order].data !== result;
+      button.title = button.disabled
+        ? '編集内容を保持するため、別の順序への切り替えを停止しています。'
+        : '';
+    });
+}
+
+function showRecording(data, body, at, findings = []) {
+  branchLosses = findings;
+  result = data;
+  lastInput = body;
+  document.querySelector('[data-view="orders"]').hidden = !orders;
+  renderTrace();
+  seek(at);
+  $('fit').click();
+}
+
+async function run(fresh = false, replay) {
+  if (!examples) return;
   stop();
   const id = ++requestId;
   const body = payload();
+  const variants = orderSources(examples[$('example').selectedIndex]);
+  const variant = variants.indexOf($('source').value);
   $('error').hidden = true;
   $('run').disabled = true;
+  $('verify').disabled = true;
   edit();
   try {
     $('dirty').textContent = 'Wasm 実行中…';
@@ -411,15 +527,31 @@ async function run(fresh = false) {
     if (id !== requestId) return;
     if (data.invalid) throw Error(data.invalid);
     if (!data.events?.length) throw Error('記録がありません。');
+    let pair;
+    if (variant >= 0) {
+      const otherBody = JSON.stringify({ ...JSON.parse(body), source: variants[1 - variant] });
+      const other = await solve(otherBody);
+      if (id !== requestId) return;
+      if (!other.events?.length) throw Error(other.invalid || '比較の記録がありません。');
+      pair = [];
+      pair[variant] = { data, body };
+      pair[1 - variant] = { data: other, body: otherBody };
+    }
+    orders = pair;
+    const example = examples[$('example').selectedIndex];
+    $('hint').textContent = replay
+      ? '検証結果の入力を再生中です。「検証前の入力へ」で元の YAML と設定を復元できます。'
+      : example.id === 'pr15' && !orders
+        ? '編集中の YAML だけを実行しました。「元に戻す」で元の2通りの順序を比較できます。'
+        : example.hint;
     previousResult = fresh === true ? null : result;
-    result = data;
-    lastInput = body;
-    view = previousResult ? 'result' : 'details';
-    renderTrace();
-    let at = events().findIndex((e) => e.kind === 'conflict');
-    if (at < 0) at = events().findIndex((e) => e.kind === 'filter');
-    seek(previousResult || at < 0 ? events().length - 1 : at);
-    $('fit').click();
+    view = orders ? 'orders' : previousResult ? 'result' : 'details';
+    let at = data.events.findIndex((e) => e.kind === 'conflict');
+    if (at < 0) at = data.events.findIndex((e) => e.kind === 'filter');
+    if (replay) view = replay.at === undefined ? 'result' : 'details';
+    const last = replay || (previousResult && !orders) || at < 0;
+    showRecording(data, body, replay?.at ?? (last ? data.events.length - 1 : at), replay?.findings);
+    return true;
   } catch (err) {
     if (id === requestId) {
       $('error').textContent = (result ? '前回の記録を表示中。' : '') + err.message;
@@ -428,6 +560,7 @@ async function run(fresh = false) {
   } finally {
     if (id === requestId) {
       $('run').disabled = false;
+      $('verify').disabled = false;
       edit();
     }
   }
@@ -439,6 +572,8 @@ function setCommand(cmd) {
     .forEach((b) => b.setAttribute('aria-pressed', b.dataset.cmd === cmd));
 }
 function loadExample() {
+  auditBackup = null;
+  $('restore-audit').hidden = true;
   const example = examples[$('example').selectedIndex];
   $('source').value = example.source;
   $('source').scrollTop = $('source').scrollLeft = 0;
@@ -447,6 +582,58 @@ function loadExample() {
   setCommand('install');
   run(true);
 }
+const openAudit = setupAudit(async (source, at, findings) => {
+  stop();
+  if (!source) {
+    branchLosses = findings;
+    view = at === undefined ? 'result' : 'details';
+    renderTrace();
+    return go(at ?? events().length - 1);
+  }
+  auditBackup ??= lastInput;
+  $('restore-audit').hidden = false;
+  $('source').value = source;
+  $('source').scrollTop = $('source').scrollLeft = 0;
+  await run(true, { at, findings });
+});
+$('verify').onclick = async () => {
+  stop();
+  if (payload() !== lastInput && !(await run())) return;
+  if (payload() === lastInput && result) openAudit(result, lastInput);
+};
+$('restore-audit').onclick = () => {
+  if (!auditBackup || payload() !== lastInput) return;
+  const saved = JSON.parse(auditBackup);
+  $('source').value = saved.source;
+  $('dev').checked = saved.dev;
+  setCommand(saved.command);
+  $('restore-audit').hidden = true;
+  auditBackup = null;
+  run(true);
+};
+$('inspector').onclick = (evt) => {
+  const button = evt.target.closest('button[data-at]');
+  if (!button) return;
+  const at = Number(button.dataset.at);
+  const recording = orders?.[button.dataset.order];
+  if (!recording) return go(at);
+  const row = button.closest('tr').rowIndex;
+  const col = button.closest('td').cellIndex;
+  const refocus = () =>
+    $('order-table').rows[row].cells[col].firstElementChild.focus({ preventScroll: true });
+  if (recording.data === result) {
+    go(at);
+    return refocus();
+  }
+  if (payload() !== lastInput || $('run').disabled) return;
+  stop();
+  previousResult = result;
+  $('source').value = JSON.parse(recording.body).source;
+  $('source').scrollTop = $('source').scrollLeft = 0;
+  showRecording(recording.data, recording.body, at);
+  edit();
+  refocus();
+};
 $('tabs').onclick = (evt) => {
   const button = evt.target.closest('button');
   if (!button) return;
@@ -487,7 +674,7 @@ $('jump').onclick = () => {
   go(ids.find((i) => i > index) ?? ids[0]);
 };
 document.onkeydown = (evt) => {
-  if ($('guide').open) return;
+  if ($('guide').open || $('audit').open) return;
   if ((evt.ctrlKey || evt.metaKey) && evt.key === 'Enter') {
     evt.preventDefault();
     return run();
@@ -510,6 +697,8 @@ document.onkeydown = (evt) => {
 try {
   examples = await (await fetch('./examples.json')).json();
   examples.forEach((ex) => $('example').add(new Option(ex.title)));
+  const requested = examples.findIndex((ex) => ex.id && location.hash === '#' + ex.id);
+  if (requested >= 0) $('example').selectedIndex = requested;
   loadExample();
 } catch {
   $('error').textContent = '実験例を読み込めません。ページを再読み込みしてください。';

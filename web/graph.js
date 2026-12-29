@@ -31,7 +31,13 @@ function layout(nodes) {
   const pos = new Map();
   rows.forEach((row, rank) => {
     row.forEach((node, col) => {
-      pos.set(node.name, { x: (width * (col + 0.5)) / row.length, y: rank * 147 + 52 });
+      let x = (width * (col + 0.5)) / row.length;
+      // Keep a short side branch clear of edges that skip this rank.
+      if (rank > 0 && rank < rows.length - 1 && row.length === 1) {
+        const parents = rows[rank - 1].filter((p) => p.edges.some((e) => e.to === node.name));
+        if (parents.length === 1) x = pos.get(parents[0].name).x;
+      }
+      pos.set(node.name, { x, y: rank * 147 + 52 });
     });
   });
   return { width, height: rows.length * 147 - 43, pos };
