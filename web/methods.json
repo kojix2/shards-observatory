@@ -1,0 +1,233 @@
+{
+  "solve": {
+    "file": "src/molinillo_solver.cr",
+    "project": "shards",
+    "revision": "7db0af7a0b098f3da62c3b180ebf03a9be293d12",
+    "line": 97,
+    "code": "    def solve : Array(Package)\n      deps = if @development\n               @spec.dependencies + @spec.development_dependencies\n             else\n               @spec.dependencies\n             end\n      deps = apply_overrides(deps)\n\n      prefetch_local_caches(deps)\n\n      base = Molinillo::DependencyGraph(Dependency, Dependency).new\n      if locks = @locks\n        lock_index = locks.to_h { |d| {d.name, d} }\n\n        add_lock base, lock_index, deps\n      end\n\n      result =\n        Molinillo::Resolver(Dependency, Spec)\n          .new(self, self)\n          .resolve(deps, base)\n\n      packages = [] of Package\n      tsort(result).each do |v|\n        next unless v.payload\n        spec = v.payload.as?(Spec) || raise \"BUG: returned graph payload was not a Spec\"\n        next if spec.name == \"crystal\"\n        v.requirements.each do |dependency|\n          unless dependency.name == spec.name\n            raise Error.new(\"Error shard name (#{spec.name}) doesn't match dependency name (#{dependency.name})\")\n          end\n          if spec.read_from_yaml?\n            if spec.mismatched_version?\n              Log.warn { \"Shard \\\"#{spec.name}\\\" version (#{spec.original_version.value}) doesn't match tag version (#{spec.version.value})\" }\n            end\n          else\n            Log.warn { \"Shard \\\"#{spec.name}\\\" version (#{spec.version}) doesn't have a shard.yml file\" }\n          end\n        end\n        resolver = spec.resolver || raise \"BUG: returned Spec has no resolver\"\n        version = spec.version\n\n        packages << Package.new(spec.name, resolver, version, !on_override(spec).nil?)\n      end\n\n      packages\n    end"
+  },
+  "search_for": {
+    "file": "src/molinillo_solver.cr",
+    "project": "shards",
+    "revision": "7db0af7a0b098f3da62c3b180ebf03a9be293d12",
+    "line": 178,
+    "code": "    def search_for(dependency : R) : Array(S)\n      Log.with_context do\n        Log.context.set package: dependency.name\n        check_single_resolver_by_name dependency.resolver\n\n        @search_results[{dependency.name, dependency.requirement}] ||= begin\n          resolver = dependency.resolver\n          versions = Versions.sort(versions_for(dependency, resolver)).reverse!\n          result = versions.map do |version|\n            @specs[{dependency.name, version}] ||= begin\n              resolver.spec(version).tap do |spec|\n                spec.version = version\n              end\n            end\n          end\n\n          result\n        end\n      end\n    end"
+  },
+  "dependencies_for": {
+    "file": "src/molinillo_solver.cr",
+    "project": "shards",
+    "revision": "7db0af7a0b098f3da62c3b180ebf03a9be293d12",
+    "line": 215,
+    "code": "    def dependencies_for(specification : S) : Array(R)\n      apply_overrides(specification.dependencies)\n    end"
+  },
+  "requirement_satisfied_by?": {
+    "file": "src/molinillo_solver.cr",
+    "project": "shards",
+    "revision": "7db0af7a0b098f3da62c3b180ebf03a9be293d12",
+    "line": 234,
+    "code": "    def requirement_satisfied_by?(dependency, activated, spec)\n      unless @prereleases\n        if !spec.version.has_metadata? && spec.version.prerelease? && !dependency.prerelease?\n          vertex = activated.vertex_named(spec.name)\n          return false if !vertex || vertex.requirements.none?(&.prerelease?)\n        end\n      end\n\n      dependency.matches?(spec.version)\n    end"
+  },
+  "sort_dependencies": {
+    "file": "src/molinillo/modules/specification_provider.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 80,
+    "code": "    def sort_dependencies(dependencies : Array(R), activated : DependencyGraph, conflicts)\n      dependencies.sort_by do |dependency|\n        name = name_for(dependency)\n        {\n          activated.vertex_named!(name).payload ? 0 : 1,\n          conflicts[name]? ? 0 : 1,\n        }\n      end\n    end"
+  },
+  "pop_possibility_state": {
+    "file": "src/molinillo/state.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 39,
+    "code": "    def pop_possibility_state\n      new_pos = if possibilities.size > 0\n                  [possibilities.pop]\n                else\n                  [] of Resolver::Resolution::PossibilitySet(R, S)\n                end\n      PossibilityState(R, S).new(\n        name,\n        requirements.dup,\n        activated,\n        requirement,\n        new_pos,\n        depth + 1,\n        conflicts.dup,\n        unused_unwind_options.dup\n      ).tap do |state|\n        state.activated.tag(state)\n      end\n    end"
+  },
+  "resolve": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 185,
+    "code": "      def resolve\n        start_resolution\n\n        while st = state\n          break if !st.requirement && st.requirements.empty?\n          indicate_progress\n          if st.is_a?(DependencyState) # DependencyState\n            debug(depth) { \"Creating possibility state for #{requirement} (#{possibilities.size} remaining)\" }\n            st.pop_possibility_state.tap do |s|\n              if s\n                states.push(s)\n                activated.tag(s)\n              end\n            end\n          end\n          process_topmost_state\n        end\n\n        resolve_activated_specs\n      ensure\n        end_resolution\n      end"
+  },
+  "push_initial_state": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 295,
+    "code": "      private def push_initial_state\n        graph = DependencyGraph(PossibilitySet(R, S) | S | Nil, R).new.tap do |dg|\n          original_requested.each do |requested|\n            vertex = dg.add_vertex(name_for(requested), nil, true)\n            vertex.explicit_requirements << requested\n          end\n          dg.tag(:initial_state)\n        end\n\n        push_state_for_requirements(original_requested, true, graph)\n      end"
+  },
+  "resolve_activated_specs": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 229,
+    "code": "      private def resolve_activated_specs\n        activated.vertices.each do |_, vertex|\n          next unless vertex.payload\n\n          latest_version = check_possibility_set(vertex)\n            .possibilities\n            .reverse_each\n            .find do |possibility|\n              vertex.requirements.all? do |req|\n                requirement_satisfied_by?(req, activated, possibility)\n              end\n            end\n\n          activated.set_payload(vertex.name, latest_version)\n        end\n        activated\n      end"
+  },
+  "process_topmost_state": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 264,
+    "code": "      private def process_topmost_state\n        if possibilities.last?\n          attempt_to_activate\n        else\n          create_conflict\n          unwind_for_conflict\n        end\n      rescue underlying_error : CircularDependencyError\n        create_conflict(underlying_error)\n        unwind_for_conflict\n      end"
+  },
+  "attempt_to_activate": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 683,
+    "code": "      private def attempt_to_activate\n        debug(depth) { \"Attempting to activate \" + possibility.to_s }\n        existing_vertex = activated.vertex_named!(name)\n        if existing_vertex.payload\n          debug(depth) { \"Found existing spec (#{existing_vertex.payload})\" }\n          attempt_to_filter_existing_spec(existing_vertex)\n        else\n          latest = possibility.latest_version\n          possibility.possibilities.select! do |possibility|\n            requirement_satisfied_by?(requirement.not_nil!, activated.not_nil!, possibility)\n          end\n          if !possibility.latest_version?\n            # ensure there's a possibility for better error messages\n            possibility.possibilities << latest if latest\n            create_conflict\n            unwind_for_conflict\n          else\n            activate_new_spec\n          end\n        end\n      end"
+  },
+  "activate_new_spec": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 740,
+    "code": "      private def activate_new_spec\n        conflicts.delete(name)\n        debug(depth) { \"Activated #{name} at #{possibility}\" }\n        activated.set_payload(name.not_nil!, possibility)\n        require_nested_dependencies_for(possibility)\n      end"
+  },
+  "filtered_possibility_set": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 724,
+    "code": "      private def filtered_possibility_set(vertex)\n        payload = check_possibility_set(vertex)\n        PossibilitySet(R, S).new(payload.dependencies, payload.possibilities & possibility.possibilities)\n      end"
+  },
+  "push_state_for_requirements": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 770,
+    "code": "      private def push_state_for_requirements(new_requirements, requires_sort = true, new_activated = activated)\n        new_requirements = sort_dependencies(new_requirements.uniq, new_activated, conflicts) if requires_sort\n        new_requirement = nil\n        loop do\n          new_requirement = new_requirements.shift?\n          break if new_requirement.nil? || states.none? { |s| s.requirement == new_requirement }\n        end\n        new_name = new_requirement ? name_for(new_requirement) : \"\"\n        possibilities = possibilities_for_requirement(new_requirement)\n        handle_missing_or_push_dependency_state DependencyState(R, S).new(\n          new_name, new_requirements, new_activated,\n          new_requirement, possibilities, depth, conflicts.dup, unused_unwind_options.dup\n        )\n      end"
+  },
+  "handle_missing_or_push_dependency_state": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 846,
+    "code": "      private def handle_missing_or_push_dependency_state(state)\n        if (req = state.requirement) && state.possibilities.empty? && allow_missing?(req)\n          state.activated.detach_vertex_named(state.name.not_nil!)\n          push_state_for_requirements(state.requirements.dup, false, state.activated)\n        else\n          states.push(state).tap { activated.tag(state) }\n        end\n      end"
+  },
+  "possibilities_for_requirement": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 790,
+    "code": "      private def possibilities_for_requirement(requirement, activated = self.activated)\n        return [] of PossibilitySet(R, S) unless requirement\n        if locked_requirement_named(name_for(requirement))\n          return locked_requirement_possibility_set(requirement, activated)\n        end\n\n        group_possibilities(search_for(requirement))\n      end"
+  },
+  "create_conflict": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 607,
+    "code": "      private def create_conflict(underlying_error = nil)\n        vertex = activated.vertex_named!(name)\n        locked_requirement = locked_requirement_named(name)\n\n        requirements = Hash(String | S, Array(R)).new\n        unless vertex.explicit_requirements.empty?\n          requirements[name_for_explicit_dependency_source] = vertex.explicit_requirements\n        end\n        requirements[name_for_locking_dependency_source] = [locked_requirement] if locked_requirement\n        vertex.incoming_edges.each do |edge|\n          (requirements[check_possibility_set(edge.origin).latest_version] ||= [] of R).unshift(edge.requirement)\n        end\n\n        activated_by_name = {} of String => S\n        activated.each { |v| activated_by_name[v.name] = check_possibility_set(v).latest_version if v.payload }\n        conflicts[name.not_nil!] = Conflict(R, S).new(\n          requirement.not_nil!,\n          requirements,\n          if vertex.payload\n            check_possibility_set(vertex).latest_version\n          end,\n          possibilities.last?,\n          locked_requirement,\n          requirement_trees,\n          activated_by_name,\n          underlying_error\n        )\n      end"
+  },
+  "binding_requirements_for_conflict": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 528,
+    "code": "      private def binding_requirements_for_conflict(conflict)\n        return [conflict.requirement] if conflict.possibility.nil?\n\n        possible_binding_requirements = conflict.requirements.values.flatten.uniq!\n\n        # When there\u2019s a `CircularDependency` error the conflicting requirement\n        # (the one causing the circular) won\u2019t be `conflict.requirement`\n        # (which won\u2019t be for the right state, because we won\u2019t have created it,\n        # because it\u2019s circular).\n        # We need to make sure we have that requirement in the conflict\u2019s list,\n        # otherwise we won\u2019t be able to unwind properly, so we just return all\n        # the requirements for the conflict.\n        return possible_binding_requirements if conflict.underlying_error\n\n        possibilities = search_for(conflict.requirement)\n\n        # If all the requirements together don't filter out all possibilities,\n        # then the only two requirements we need to consider are the initial one\n        # (where the dependency's version was first chosen) and the last\n        if binding_requirement_in_set?(nil, possible_binding_requirements, possibilities)\n          return [conflict.requirement, requirement_for_existing_name(name_for(conflict.requirement))].compact\n        end\n\n        # Loop through the possible binding requirements, removing each one\n        # that doesn't bind. Use a `reverse_each` as we want the earliest set of\n        # binding requirements, and don't use `reject!` as we wish to refine the\n        # array *on each iteration*.\n        binding_requirements = possible_binding_requirements.dup\n        possible_binding_requirements.reverse_each do |req|\n          next if req == conflict.requirement\n          unless binding_requirement_in_set?(req, binding_requirements, possibilities)\n            binding_requirements -= [req]\n          end\n        end\n\n        binding_requirements\n      end"
+  },
+  "build_details_for_unwind": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 337,
+    "code": "      private def build_details_for_unwind\n        # Get the possible unwinds for the current conflict\n        current_conflict = conflicts[name]\n        binding_requirements = binding_requirements_for_conflict(current_conflict)\n        unwind_details = unwind_options_for_requirements(binding_requirements)\n\n        last_detail_for_current_unwind = unwind_details.sort.last\n        current_detail = last_detail_for_current_unwind\n\n        # Look for past conflicts that could be unwound to affect the\n        # requirement tree for the current conflict\n        relevant_unused_unwinds = unused_unwind_options.select do |alternative|\n          intersecting_requirements =\n            last_detail_for_current_unwind.all_requirements &\n              alternative.requirements_unwound_to_instead\n          next if intersecting_requirements.empty?\n          # Find the highest index unwind whilst looping through\n          current_detail = alternative if alternative > current_detail\n          alternative\n        end\n\n        # Add the current unwind options to the `unused_unwind_options` array.\n        # The \"used\" option will be filtered out during `unwind_for_conflict`.\n        state!.unused_unwind_options += unwind_details.reject { |detail| detail.state_index == -1 }\n\n        # Update the requirements_unwound_to_instead on any relevant unused unwinds\n        relevant_unused_unwinds.each { |d| d.requirements_unwound_to_instead << current_detail.state_requirement }\n        unwind_details.each { |d| d.requirements_unwound_to_instead << current_detail.state_requirement }\n\n        current_detail\n      end"
+  },
+  "unwind_for_conflict": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 309,
+    "code": "      private def unwind_for_conflict\n        details_for_unwind = build_details_for_unwind\n        unwind_options = unused_unwind_options\n        debug(depth) { \"Unwinding for conflict: #{requirement} to #{details_for_unwind.state_index / 2}\" }\n        conflicts.tap do |c|\n          sliced_states = states.delete_at((details_for_unwind.state_index + 1)..-1)\n          raise_error_unless_state(c)\n          activated.rewind_to(sliced_states.first || :initial_state) if sliced_states\n          state!.conflicts = c\n          state!.unused_unwind_options = unwind_options\n          filter_possibilities_after_unwind(details_for_unwind)\n          index = states.size - 1\n          @parents_of.each { |_, a| a.reject! { |i| i >= index } }\n          state!.unused_unwind_options.reject! { |uw| uw.state_index >= index }\n        end\n      end"
+  },
+  "possibility_satisfies_requirements?": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 487,
+    "code": "      private def possibility_satisfies_requirements?(possibility, requirements)\n        name = name_for(possibility)\n\n        activated.tag(:swap)\n        activated.set_payload(name, possibility) if activated.vertex_named(name)\n        satisfied = requirements.all? { |r| requirement_satisfied_by?(r, activated, possibility) }\n        activated.rewind_to(:swap)\n\n        satisfied\n      end"
+  },
+  "filter_possibilities_after_unwind": {
+    "file": "src/molinillo/resolution.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 455,
+    "code": "      private def filter_possibilities_after_unwind(unwind_details)\n        return unless state && !state!.possibilities.empty?\n\n        if unwind_details.unwinding_to_primary_requirement?\n          filter_possibilities_for_primary_unwind(unwind_details)\n        else\n          filter_possibilities_for_parent_unwind(unwind_details)\n        end\n      end"
+  },
+  "push_action": {
+    "file": "src/molinillo/dependency_graph/log.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 76,
+    "code": "  private def push_action(graph, action)\n    action.previous = @current_action\n    if current_action = @current_action\n      current_action.next = action\n    end\n    @current_action = action\n    @first_action ||= action\n    action.up(graph)\n  end"
+  },
+  "pop!": {
+    "file": "src/molinillo/dependency_graph/log.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 42,
+    "code": "  def pop!(graph)\n    return unless action = @current_action\n    unless @current_action = action.previous\n      @first_action = nil\n    end\n    action.down(graph)\n    action\n  end"
+  },
+  "rewind_to": {
+    "file": "src/molinillo/dependency_graph/log.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 63,
+    "code": "  def rewind_to(graph, tag)\n    tag_value = Tag::Value.new(tag)\n    loop do\n      action = pop!(graph)\n      raise \"No tag #{tag.inspect} found\" unless action\n      break if action.is_a?(Tag(P, R)) && action.tag == tag_value\n    end\n  end"
+  },
+  "Tag.up": {
+    "file": "src/molinillo/dependency_graph/tag.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 32,
+    "code": "    def up(graph)\n    end"
+  },
+  "Tag.down": {
+    "file": "src/molinillo/dependency_graph/tag.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 35,
+    "code": "    def down(graph)\n    end"
+  },
+  "AddVertex.up": {
+    "file": "src/molinillo/dependency_graph/add_vertex.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 14,
+    "code": "    def up(graph)\n      if existing = graph.vertices[name]?\n        @existing = {payload: existing.payload, root: existing.root}\n      end\n      vertex = existing || Vertex(P, R).new(name, payload)\n      graph.vertices[vertex.name] = vertex\n      vertex.payload ||= payload\n      vertex.root ||= root\n      vertex\n    end"
+  },
+  "AddVertex.down": {
+    "file": "src/molinillo/dependency_graph/add_vertex.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 25,
+    "code": "    def down(graph)\n      if existing = @existing\n        vertex = graph.vertices[name]\n        vertex.payload = existing[:payload]\n        vertex.root = existing[:root]\n      else\n        graph.vertices.delete(name)\n      end\n    end"
+  },
+  "SetPayload.up": {
+    "file": "src/molinillo/dependency_graph/set_payload.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 12,
+    "code": "    def up(graph)\n      vertex = graph.vertex_named!(name)\n      @old_payload = vertex.payload\n      vertex.payload = payload\n    end"
+  },
+  "SetPayload.down": {
+    "file": "src/molinillo/dependency_graph/set_payload.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 18,
+    "code": "    def down(graph)\n      graph.vertex_named!(name).payload = @old_payload\n    end"
+  },
+  "AddEdgeNoCircular.up": {
+    "file": "src/molinillo/dependency_graph/add_edge_no_circular.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 12,
+    "code": "    def up(graph)\n      edge = make_edge(graph)\n      edge.origin.outgoing_edges << edge\n      edge.destination.incoming_edges << edge\n      edge\n    end"
+  },
+  "AddEdgeNoCircular.down": {
+    "file": "src/molinillo/dependency_graph/add_edge_no_circular.cr",
+    "project": "molinillo",
+    "revision": "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239",
+    "line": 19,
+    "code": "    def down(graph)\n      edge = make_edge(graph)\n      delete_first(edge.origin.outgoing_edges, edge)\n      delete_first(edge.destination.incoming_edges, edge)\n    end"
+  }
+}

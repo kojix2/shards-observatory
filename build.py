@@ -10,15 +10,25 @@ from toolchain import compile_wasm
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / ".build"
+PROJECTS = {
+    "shards": ("7db0af7a0b098f3da62c3b180ebf03a9be293d12", ROOT.parent.parent / "shards"),
+    "molinillo": ("9a7f2b14c2193fe0620d27d402c8a3d17d0d4239", ROOT.parent / "crystal-molinillo"),
+}
 
 
-def checkout(name, revision, default):
+def repository(name):
+    revision, default = PROJECTS[name]
     repo = Path(os.getenv(name.upper() + "_DIR", default))
     if not repo.is_dir():
         repo = BUILD / "repos" / name
         if not repo.exists():
             project = "crystal-molinillo" if name == "molinillo" else name
             subprocess.run(["git", "clone", f"https://github.com/crystal-lang/{project}.git", repo], check=True)
+    return repo, revision
+
+
+def checkout(name):
+    repo, revision = repository(name)
     paths = ["src", "VERSION"] if name == "shards" else ["src"]
     data = subprocess.check_output(["git", "-C", repo, "archive", revision, *paths])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -63,8 +73,8 @@ def build_yaml():
 
 def build(wasm):
     BUILD.mkdir(exist_ok=True)
-    checkout("shards", "7db0af7a0b098f3da62c3b180ebf03a9be293d12", ROOT.parent.parent / "shards")
-    checkout("molinillo", "9a7f2b14c2193fe0620d27d402c8a3d17d0d4239", ROOT.parent / "crystal-molinillo")
+    for name in PROJECTS:
+        checkout(name)
     instrument(BUILD / "shards/src/molinillo_solver.cr", [
         ("result =\n        Molinillo::Resolver", "Capture.inputs(deps, base)\n      result =\n        Molinillo::Resolver"),
     ])

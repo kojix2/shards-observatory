@@ -6,21 +6,18 @@
     <title>Shards Observatory</title>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="uml.css" />
+    <link rel="stylesheet" href="lab.css" />
     <link rel="icon" href="data:," />
     <script type="module" src="app.js"></script>
   </head>
   <body>
     <header>
-      <svg
-        class="logo"
-        viewBox="0 0 36 36"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M18 2 33 10v16L18 34 3 26V10Z M3 10l15 8 15-8M18 18v16M10 6l15 8v9l-7 4-8-4V14l15-8" />
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="#00897d" d="M4 11 19 2 36 10 37 28 21 38 5 30Z" />
+        <path fill="#0a5d61" d="M4 11 17 20 21 38 5 30Z" />
+        <path fill="#51d9b7" d="M4 11 19 2 26 11 17 20Z" />
+        <path fill="#0cb19c" d="M17 20 26 11 36 10 21 38Z" />
+        <path fill="#92ebd6" d="M19 2 36 10 26 11Z" />
       </svg>
       <h1>Shards <span>Observatory</span></h1>
       <div class="versions">
@@ -30,6 +27,7 @@
           >Molinillo 0.2.2</a
         >
       </div>
+      <span id="runtime" role="status">Wasm 準備中</span>
       <button id="verify" aria-haspopup="dialog" disabled>全探索で検証</button>
       <button id="open-uml" aria-haspopup="dialog"><i data-icon="graph"></i> UML</button>
       <button id="help">使い方 <kbd>?</kbd></button>
@@ -71,29 +69,40 @@
         <p id="hint"></p>
       </aside>
       <section id="workspace">
-        <div class="bar">
-          <h2><i data-icon="graph"></i> 依存グラフ</h2>
-          <div id="legend"><span>仮採用</span><span>未処理</span><span>衝突</span></div>
+        <div class="bar scene-bar">
+          <nav id="lenses" aria-label="図を切り替え">
+            <button data-lens="graph" aria-pressed="true"><i data-icon="graph"></i>依存グラフ</button>
+            <button data-lens="provider" aria-pressed="false">
+              <i data-icon="transfer"></i>Shards 連携
+            </button>
+            <button data-lens="inside" aria-pressed="false">
+              <i data-icon="cpu"></i>Molinillo 内部
+            </button>
+          </nav>
+          <button id="expand" aria-label="図を拡大" title="図を拡大"><i data-icon="expand"></i></button>
         </div>
         <div id="scene">
           <div id="graph"></div>
+          <div id="legend"><span>仮採用</span><span>未処理</span><span>衝突</span></div>
+          <div id="flow-map" hidden></div>
           <div class="tools">
             <button id="minus" aria-label="縮小">−</button
             ><button id="fit" aria-label="全体を表示">全体</button
             ><button id="plus" aria-label="拡大">＋</button>
           </div>
         </div>
+        <div id="explain" aria-live="polite"></div>
         <div id="player">
           <button id="first" title="最初" aria-label="最初"><i data-icon="first"></i></button>
-          <button id="prev" title="前のイベント (←)" aria-label="前のイベント">
+          <button id="prev" title="前のステップ (←)" aria-label="前のステップ">
             <i data-icon="prev"></i>
           </button>
           <button id="play" aria-label="再生"><i data-icon="play"></i></button>
-          <button id="next" title="次のイベント (→)" aria-label="次のイベント">
+          <button id="next" title="次のステップ (→)" aria-label="次のステップ">
             <i data-icon="next"></i>
           </button>
           <button id="last" title="最後" aria-label="最後"><i data-icon="last"></i></button>
-          <input id="scrub" aria-label="イベント位置" type="range" min="0" max="0" value="0" />
+          <input id="scrub" aria-label="再生位置" type="range" min="0" max="0" value="0" />
           <output id="counter"></output>
           <select id="speed" aria-label="再生速度">
             <option>0.5×</option>
@@ -102,25 +111,54 @@
             <option>4×</option>
           </select>
         </div>
-        <div id="explain" aria-live="polite"></div>
+      </section>
+      <section id="readings">
         <nav id="tabs" aria-label="観測内容">
           <button data-view="orders" aria-pressed="false" hidden>順序比較</button>
           <button data-view="details" aria-pressed="true">候補と条件</button>
+          <button data-view="steps">処理</button>
           <button data-view="stack">スタック</button>
           <button data-view="calls">Shards 呼び出し</button>
           <button data-view="undo">巻き戻し</button>
           <button data-view="result">解決結果</button>
+          <button data-view="raw">JSON</button>
         </nav>
         <div id="inspector"></div>
       </section>
       <aside id="history">
         <div class="bar">
-          <h2><i data-icon="trace"></i> 実行トレース</h2>
-          <button id="jump">衝突へ ↓</button>
+          <h2><i data-icon="trace"></i> 実行トレース <small id="trace-total"></small></h2>
+          <select id="filter-trace" aria-label="トレースを絞り込む">
+            <option value="">すべて</option>
+            <option value="changes">衝突・復元</option>
+            <option value="try">試行</option>
+            <option value="activate">仮採用</option>
+            <option value="filter">絞込</option>
+            <option value="queries">問い合わせあり</option>
+          </select>
+          <button id="jump">衝突へ ↓</button
+          ><button
+            id="download-trace"
+            title="実行記録を JSON で保存"
+            aria-label="実行記録を JSON で保存"
+            disabled
+          >
+            <i data-icon="save"></i>
+          </button>
+        </div>
+        <div class="trace-cols">
+          <span>#</span><span>LOOP</span><span>操作</span><span>対象</span><span>要求・結果</span>
         </div>
         <div id="trace"></div>
       </aside>
     </main>
+    <dialog id="reader" aria-labelledby="reader-title">
+      <div class="bar">
+        <h2 id="reader-title"></h2>
+        <button id="reader-close" aria-label="閉じる">×</button>
+      </div>
+      <div id="reader-body"></div>
+    </dialog>
     <dialog id="uml" aria-labelledby="uml-title">
       <div class="uml-head">
         <h2 id="uml-title"><i data-icon="graph"></i> UML 図鑑</h2>
@@ -180,6 +218,18 @@
         例を選ぶと実行し、最初の衝突または絞り込みで停止します。再生ボタンと ← →
         で記録を移動できます。Space で再生・停止、Shift + ← → で周を移動します。
       </p>
+      <h3>同じ場面を3つの図で見る</h3>
+      <p>
+        「実行トレース」で行を選び、図を切り替えてみましょう。「依存グラフ」はイベントごと、「Shards
+        連携」は問い合わせごと、「Molinillo 内部」は操作ごとに進みます。 図の下のメソッド名で Crystal
+        の定義を開き、「処理」で同じイベントの前後の操作をたどれます。
+      </p>
+      <p>
+        Shards
+        のアイコンや内部図のクラスを押すと、その処理の履歴から移動できます。クラスの数字は関係する表示ステップ数です。
+        ログの絞り込みは一覧だけに適用されます。保存ボタンで直近の実行に使った YAML と全イベントを JSON
+        で保存できます。
+      </p>
       <h3>UML 図鑑</h3>
       <p>
         「クラス図・内部」では Molinillo
@@ -225,8 +275,8 @@
         の出力はプレビューです。実験は最大24パッケージ、各20版、400イベントです。
       </p>
       <p>
-        グラフの頂点を選ぶと、その時点の条件と全リリースを確認できます。再実行すると「解決結果」で前回との差がわかります。↗
-        は観測した処理のソースです。
+        グラフの頂点を選ぶと、その時点の条件と全リリースを確認できます。再実行すると「解決結果」で前回との差がわかります。
+        コード表示では、観測用の処理を追加する前の定義を掲載しています。「GitHub ↗」から元のファイルを開けます。
       </p>
       <p>
         入力はブラウザ内で処理します。<a href="https://github.com/kojix2/shards-observatory">GitHub</a> ·

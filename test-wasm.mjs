@@ -5,14 +5,28 @@ import { execute } from './web/engine.js';
 import { diagram, diagrams } from './web/uml-diagrams.js';
 import { solveFlow } from './web/component-flow.js';
 import { internalFlow, classes } from './web/internal-flow.js';
+import { timeline } from './web/steps.js';
 import { changedChecks, exclusions, orderSources, orderSummary } from './web/diagnostics.js';
 
 const wasm = await WebAssembly.compile(readFileSync(process.argv[2]));
 const cases = JSON.parse(readFileSync('web/examples.json'));
 const compare = process.argv.includes('--compare');
 const encoder = new TextEncoder();
+const methods = JSON.parse(readFileSync('web/methods.json'));
 
 function checkInternalFlow(events) {
+  for (const mode of ['graph', 'provider', 'inside']) {
+    const line = timeline(events, mode);
+    events.forEach((_, i) => assert.equal(line.frames[line.focus[i]].index, i));
+    for (const frame of line.frames) assert.ok(methods[frame.method]?.code, frame.method);
+    if (mode === 'provider') {
+      assert.deepEqual(
+        line.frames.flatMap((f) => f.query ?? []),
+        events.flatMap((e) => e.queries ?? []),
+      );
+    }
+  }
+
   for (const mode of ['overview', 'detail', 'conflicts']) {
     const frames = internalFlow(events, mode);
     const expected = events.flatMap((e, i) =>
@@ -160,6 +174,14 @@ for (const [index, example] of cases.entries()) {
         ]);
         const rewound = [...data.events.slice(0, -1), { kind: 'rewind' }, last];
         assert.deepEqual(changedChecks(rewound, rewound.length - 1), []);
+        const queries = timeline(data.events, 'provider');
+        const before = queries.focus[removedAt],
+          after = queries.focus.at(-1);
+        assert.equal(queries.frames[before].query.values[0], 'false');
+        assert.equal(queries.frames[after].query.values[0], 'true');
+        assert.equal(queries.pairs.get(before), after);
+        assert.equal(queries.pairs.get(after), before);
+        assert.equal(timeline(rewound, 'provider').pairs.size, 0);
         assert.deepEqual(
           failed.steps.map((s) => s.label),
           ['β を除外', 'd → b を追加', '衝突'],

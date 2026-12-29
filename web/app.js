@@ -1,3 +1,4 @@
+import { setupLab } from './lab.js';
 import { kinds } from './events.js';
 import { draw } from './graph.js';
 import { solve } from './solver.js';
@@ -9,6 +10,10 @@ const $ = (id) => document.getElementById(id);
 const escape = (value) =>
   String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const paths = {
+  transfer: 'M3 7h18l-5-5m5 15H3l5 5',
+  expand: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
+  save: 'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
+  cpu: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   code: 'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18',
   trace: 'M3 5h3m4 0h11M3 12h3m4 0h11M3 19h3m4 0h11',
   graph: 'M9 2h6v6H9zM2 16h6v6H2zm14 0h6v6h-6zM12 8v4M5 16v-4h14v4',
@@ -55,6 +60,7 @@ let auditBackup,
   branchLosses = [];
 const events = () => result?.events ?? [];
 const event = () => events()[index];
+const lab = setupLab({ events, go, stop, recording: () => result, body: () => lastInput });
 function describe(e) {
   const item = e.req;
   switch (e.kind) {
@@ -136,23 +142,6 @@ function describe(e) {
       return '各頂点の候補を末尾から調べ、全条件を満たす版を選びました。Shards が依存先から順に並べます。';
   }
 }
-function sourceLink(kind) {
-  const [, , method, line] = kinds[kind];
-  const path =
-    kind === 'input'
-      ? 'shards/blob/7db0af7a0b098f3da62c3b180ebf03a9be293d12/src/molinillo_solver.cr'
-      : 'crystal-molinillo/blob/v0.2.2/src/molinillo/' + (kind === 'try' ? 'state.cr' : 'resolution.cr');
-  return (
-    '<a target="_blank" rel="noopener" href="https://github.com/crystal-lang/' +
-    path +
-    '#L' +
-    line +
-    '">' +
-    method +
-    ' ↗</a>'
-  );
-}
-
 function table(headers, rows, target = -1) {
   return (
     '<table><thead><tr>' +
@@ -285,6 +274,8 @@ function comparison() {
   );
 }
 function inspectView(e) {
+  if (view === 'steps') return lab.operations();
+  if (view === 'raw') return block(JSON.stringify(e, null, 2));
   if (view === 'orders') return orderView();
   if (view === 'details') return details(e);
   if (view === 'result') {
@@ -344,6 +335,10 @@ function inspect() {
   $('inspector').innerHTML = inspectView(event());
   syncOrderButtons();
   $('inspector').scrollTop = 0;
+  const active = $('inspector').querySelector('.ops button[aria-pressed=true]');
+  if (active)
+    $('inspector').scrollTop =
+      active.getBoundingClientRect().top - $('inspector').getBoundingClientRect().top - 12;
 }
 function graph() {
   draw(event(), selected, (name) => {
@@ -355,64 +350,91 @@ function graph() {
   });
 }
 function renderTrace() {
-  $('trace').innerHTML = events()
-    .map((e, i) => {
-      const round =
-        e.kind === 'try' ? '<div class="round">LOOP ' + String(e.loop).padStart(2, '0') + '</div>' : '';
-      return (
-        round +
-        '<button class="' +
-        e.kind +
-        '" data-index="' +
-        i +
-        '"><small>' +
-        String(i + 1).padStart(2, '0') +
-        '</small><b>' +
-        kinds[e.kind][0] +
-        '</b><span>' +
-        escape(label(e)) +
-        '</span>' +
-        (branchLosses.some((l) => l.index === i) ? '<em>解を除外</em>' : '') +
-        '</button>'
-      );
-    })
-    .join('');
+  const filter = $('filter-trace').value;
+  let visible = 0;
+  $('trace').innerHTML =
+    events()
+      .map((e, i) => {
+        const show =
+          !filter ||
+          filter === e.kind ||
+          (filter === 'changes' && ['conflict', 'rewind'].includes(e.kind)) ||
+          (filter === 'queries' && e.queries?.length);
+        if (!show) return '';
+        visible++;
+        let summary = e.req || '—';
+        if (e.kind === 'input') summary = e.requests.join(' · ');
+        if (e.kind === 'start' || e.kind === 'final') summary = e.graph.length + ' 頂点';
+        if (e.kind === 'rewind') summary = e.undo.length + ' 件を復元';
+        if (e.kind === 'activate' || e.kind === 'filter')
+          summary = current(e, e.name).join(' · ') || '∅';
+        return (
+          '<button class="' +
+          e.kind +
+          '" data-index="' +
+          i +
+          '"><small>' +
+          String(i + 1).padStart(2, '0') +
+          '</small><small>' +
+          (e.loop || '—') +
+          '</small><b>' +
+          kinds[e.kind][0] +
+          '</b><span>' +
+          escape(label(e)) +
+          '</span><span class="trace-detail">' +
+          escape(summary) +
+          '</span>' +
+          (branchLosses.some((l) => l.index === i) ? '<em>解を除外</em>' : '') +
+          '</button>'
+        );
+      })
+      .join('') || '<p class="no-data">該当する記録はありません。</p>';
+  $('trace-total').textContent = filter ? visible + '/' + events().length : visible;
   $('jump').disabled = !events().some((e) => e.kind === 'conflict');
 }
-function seek(i) {
+$('filter-trace').onchange = () => {
+  stop();
+  renderTrace();
+  if (result) seek(index, lab.position);
+};
+function seek(i, position) {
   if (!result) return;
   selected = null;
   index = Math.min(events().length - 1, Math.max(0, i));
   const e = event();
   $('legend').firstElementChild.textContent = e.kind === 'final' ? '確定' : '仮採用';
-  $('scrub').max = events().length - 1;
-  $('scrub').value = index;
-  $('counter').textContent = index + 1 + ' / ' + events().length;
-  $('prev').disabled = $('first').disabled = index === 0;
-  $('next').disabled = $('last').disabled = index === events().length - 1;
+  const graphMode = lab.render(index, position);
+  $('scrub').max = lab.length - 1;
+  $('scrub').value = lab.position;
+  $('counter').textContent = lab.position + 1 + ' / ' + lab.length;
+  $('prev').disabled = $('first').disabled = lab.position === 0;
+  $('next').disabled = $('last').disabled = lab.position === lab.length - 1;
   const trace = $('trace');
   trace.querySelector('[aria-current]')?.removeAttribute('aria-current');
   const row = trace.querySelector('[data-index="' + index + '"]');
-  row.setAttribute('aria-current', 'true');
-  const top = row.getBoundingClientRect().top - trace.getBoundingClientRect().top;
-  if (top < 0 || top > trace.clientHeight - row.offsetHeight)
-    trace.scrollTop += top - trace.clientHeight / 2;
+  if (row) {
+    row.setAttribute('aria-current', 'true');
+    const top = row.getBoundingClientRect().top - trace.getBoundingClientRect().top;
+    if (top < 0 || top > trace.clientHeight - row.offsetHeight)
+      trace.scrollTop += top - trace.clientHeight / 2;
+  }
+  const frame = lab.annotation();
   const heading =
     e.kind === 'conflict' && e.target < 0
       ? orders
         ? 'この順序では解決に失敗'
         : '解決に失敗'
       : kinds[e.kind][1];
-  $('explain').className = e.kind === 'conflict' ? 'warn' : '';
+  $('explain').className = (frame ? frame.alert : e.kind === 'conflict') ? 'warn' : '';
   const remaining = e.kind === 'input' ? e.requests : e.pending;
   $('explain').innerHTML =
     '<h3><small>' +
     (e.loop ? 'LOOP ' + e.loop : 'START') +
     '</small>' +
-    heading +
-    sourceLink(e.kind) +
+    escape(frame?.heading ?? heading) +
+    lab.code() +
     '</h3>' +
-    text(describe(e)) +
+    text(frame?.detail ?? describe(e)) +
     '<p class="pending-list">' +
     escape('未処理　' + (remaining.join('　·　') || 'なし')) +
     '</p>';
@@ -433,7 +455,7 @@ function seek(i) {
       );
   }
   $('explain').scrollTop = 0;
-  graph();
+  if (graphMode) graph();
   inspect();
   if ($('next').disabled) stop();
 }
@@ -446,14 +468,20 @@ function stop() {
 function play() {
   if (!result) return;
   if (timer) return stop();
-  if ($('next').disabled) seek(0);
+  if ($('next').disabled) stepTo(0);
   $('play').innerHTML = icon('pause');
   $('play').setAttribute('aria-label', '停止');
-  timer = setInterval(() => seek(index + 1), 1400 / parseFloat($('speed').value));
+  timer = setInterval(() => stepTo(lab.position + 1), 1400 / parseFloat($('speed').value));
 }
-function go(i) {
+function stepTo(n, manual = false) {
+  if (!result) return;
+  if (manual) stop();
+  n = Math.max(0, Math.min(lab.length - 1, n));
+  seek(lab.indexAt(n), n);
+}
+function go(i, position) {
   stop();
-  seek(i);
+  seek(i, position);
 }
 function syncEditor() {
   $('highlight').style.transform =
@@ -495,6 +523,8 @@ function syncOrderButtons() {
 function showRecording(data, body, at, findings = []) {
   branchLosses = findings;
   result = data;
+  lab.reset();
+  $('filter-trace').value = '';
   lastInput = body;
   document.querySelector('[data-view="orders"]').hidden = !orders;
   renderTrace();
@@ -515,6 +545,7 @@ async function run(fresh = false, replay) {
   $('verify').disabled = true;
   edit();
   try {
+    $('runtime').textContent = '実行中…';
     $('dirty').textContent = 'Wasm 実行中…';
     const data = await solve(body);
     if (id !== requestId) return;
@@ -554,6 +585,7 @@ async function run(fresh = false, replay) {
     if (id === requestId) {
       $('run').disabled = false;
       $('verify').disabled = false;
+      $('runtime').textContent = $('error').hidden ? 'Wasm 準備完了' : '入力を確認';
       edit();
     }
   }
@@ -659,12 +691,12 @@ $('run').onclick = () => run();
 $('reset').onclick = loadExample;
 $('example').onchange = loadExample;
 $('help').onclick = () => $('guide').showModal();
-$('first').onclick = () => go(0);
-$('prev').onclick = () => go(index - 1);
-$('next').onclick = () => go(index + 1);
-$('last').onclick = () => go(events().length - 1);
+$('first').onclick = () => stepTo(0, true);
+$('prev').onclick = () => stepTo(lab.position - 1, true);
+$('next').onclick = () => stepTo(lab.position + 1, true);
+$('last').onclick = () => stepTo(lab.length - 1, true);
 $('play').onclick = play;
-$('scrub').oninput = () => go(Number($('scrub').value));
+$('scrub').oninput = () => stepTo(Number($('scrub').value), true);
 $('speed').onchange = () => {
   if (timer) {
     stop();
@@ -676,7 +708,7 @@ $('jump').onclick = () => {
   go(ids.find((i) => i > index) ?? ids[0]);
 };
 document.onkeydown = (evt) => {
-  if ($('guide').open || $('audit').open || $('uml').open) return;
+  if (document.querySelector('dialog[open]')) return;
   if ((evt.ctrlKey || evt.metaKey) && evt.key === 'Enter') {
     evt.preventDefault();
     return run();
@@ -690,10 +722,9 @@ document.onkeydown = (evt) => {
   if (!['ArrowLeft', 'ArrowRight'].includes(evt.key)) return;
   evt.preventDefault();
   const delta = evt.key === 'ArrowLeft' ? -1 : 1;
+  if (!evt.shiftKey) return stepTo(lab.position + delta, true);
   let i = index + delta;
-  if (evt.shiftKey) {
-    while (events()[i] && events()[i].kind !== 'try') i += delta;
-  }
+  while (events()[i] && events()[i].kind !== 'try') i += delta;
   go(i);
 };
 try {
