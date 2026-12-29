@@ -1,0 +1,37 @@
+[
+  {
+    "title": "親の版まで巻き戻す",
+    "hint": "palette の条件が衝突します。どの親に別の版があるでしょうか。",
+    "source": "dependencies:\n  canvas: \"*\"\n  printer: \"*\"\n\ncatalog:\n  canvas:\n    2.0.0:\n      font: \"*\"\n      palette: \">= 2.0\"\n    1.0.0:\n      palette: \"~> 1.0\"\n  printer:\n    1.0.0:\n      palette: \"< 2.0\"\n      codec: \"*\"\n  font:\n    1.0.0: {}\n  palette:\n    2.1.0: {}\n    2.0.0: {}\n    1.6.0: {}\n    1.2.0: {}\n  codec:\n    1.0.0: {}\n"
+  },
+  {
+    "title": "連続する候補の束",
+    "hint": "a の両端の版は子依存が同じです。間の版を消すと候補束の数はどう変わるでしょうか。",
+    "source": "dependencies:\n  a: \"*\"\n  b: \"*\"\n\ncatalog:\n  a:\n    1.0.2: {}\n    1.0.1:\n      c: \"*\"\n    1.0.0: {}\n  b:\n    1.0.0:\n      a: \"!= 1.0.2\"\n  c:\n    1.0.0: {}\n"
+  },
+  {
+    "title": "共通部分で絞り込む",
+    "hint": "json の二つの要求を満たす版を予想し、共通部分を確認してください。",
+    "source": "dependencies:\n  api: \"*\"\n  parser: \"*\"\n\ncatalog:\n  api:\n    2.0.0:\n      json: \">= 1.7.7\"\n  parser:\n    1.0.0:\n      json: \"<= 1.7.7\"\n  json:\n    1.8.0: {}\n    1.7.7: {}\n    1.6.5: {}\n"
+  },
+  {
+    "title": "install と update",
+    "hint": "コマンドを切り替えて、lock の適用で変わる候補と推移依存を比較してください。",
+    "source": "dependencies:\n  server: \"~> 1.0\"\nlock:\n  server: 1.0.0\n  http: 1.4.0\n\ncatalog:\n  server:\n    1.2.0:\n      http: \"~> 2.0\"\n    1.0.0:\n      http: \"~> 1.0\"\n  http:\n    2.2.0: {}\n    1.5.0: {}\n    1.4.0: {}\n"
+  },
+  {
+    "title": "開発依存と解決不能",
+    "hint": "開発依存を外すか、lint の条件を変更して衝突を解消してみましょう。",
+    "source": "dependencies:\n  web: \"*\"\ndevelopment_dependencies:\n  lint: \"*\"\n\ncatalog:\n  web:\n    1.0.0:\n      ast: \">= 2.0\"\n  lint:\n    1.0.0:\n      ast: \"< 2.0\"\n  ast:\n    2.0.0: {}\n    1.0.0: {}\n"
+  },
+  {
+    "title": "循環を避ける",
+    "hint": "core → plugin → core になる辺が追加される直前と、巻き戻した後を比較してください。",
+    "source": "dependencies:\n  core: \"*\"\n\ncatalog:\n  core:\n    2.0.0:\n      plugin: \"*\"\n    1.0.0: {}\n  plugin:\n    1.0.0:\n      core: \"*\"\n"
+  },
+  {
+    "title": "依存の上書き",
+    "hint": "overrides の2行を削除して、子依存の条件がどう変わるか観察してください。",
+    "source": "dependencies:\n  ui: \"*\"\n  client: \"*\"\noverrides:\n  net: \"= 2.0.0\"\n\ncatalog:\n  ui:\n    1.0.0:\n      net: \"~> 1.0\"\n  client:\n    1.0.0:\n      net: \"~> 2.0\"\n  net:\n    1.0.0: {}\n    2.0.0: {}\n"
+  }
+]

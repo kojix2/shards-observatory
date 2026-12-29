@@ -1,0 +1,517 @@
+import { draw } from './graph.js';
+import { solve } from './solver.js';
+
+const $ = (id) => document.getElementById(id);
+const escape = (value) =>
+  String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const paths = {
+  code: 'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18',
+  trace: 'M3 5h3m4 0h11M3 12h3m4 0h11M3 19h3m4 0h11',
+  graph: 'M9 2h6v6H9zM2 16h6v6H2zm14 0h6v6h-6zM12 8v4M5 16v-4h14v4',
+  first: 'M5 5v14M18 5l-9 7 9 7z',
+  last: 'M19 5v14M6 5l9 7-9 7z',
+  prev: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
+  play: 'M6 3l14 9-14 9z',
+  run: 'M6 3l14 9-14 9z',
+  pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
+};
+function icon(name) {
+  const fill = ['play', 'pause', 'run'].includes(name) ? 'currentColor' : 'none';
+  return (
+    '<svg class="icon" viewBox="0 0 24 24" fill="' +
+    fill +
+    '" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
+    paths[name] +
+    '"/></svg>'
+  );
+}
+document.querySelectorAll('[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)));
+
+const kinds = {
+  input: ['入力', 'Shards が要求とロックを準備', 'solve', 97],
+  start: ['開始', '直接依存をグラフに登録', 'push_initial_state', 295],
+  try: ['試行', '候補の束を一つ取り出す', 'pop_possibility_state', 39],
+  activate: ['仮採用', '候補束を頂点に置く', 'activate_new_spec', 740],
+  filter: ['絞込', '二つの要求の共通部分を保持', 'filtered_possibility_set', 724],
+  conflict: ['衝突', '衝突の原因をたどる', 'build_details_for_unwind', 337],
+  rewind: ['復元', '選択を巻き戻す', 'unwind_for_conflict', 309],
+  final: ['確定', 'すべての要求を満たす版を確定', 'resolve_activated_specs', 229],
+};
+const sets = (values) => (values?.length ? '{ ' + values.join(', ') + ' }' : '∅');
+const groups = (frame) => frame?.sets.map(sets).join(' → ') || '∅';
+const candidate = (e) => e.stack?.at(-1)?.sets[0] ?? [];
+const vertices = (e) => e?.graph ?? [];
+const current = (e, name) => vertices(e).find((v) => v.name === name)?.versions ?? [];
+const label = (e) =>
+  ({ input: 'Shards', start: 'Molinillo', final: 'DependencyGraph' })[e.kind] || e.name;
+const destination = (e) => e.stack[e.target]?.req;
+let examples,
+  result,
+  previousResult,
+  timer,
+  requestId = 0;
+let index = 0,
+  command = 'install',
+  view = 'details',
+  selected = null,
+  lastInput;
+const events = () => result?.events ?? [];
+const event = () => events()[index];
+function describe(e) {
+  const item = e.req;
+  switch (e.kind) {
+    case 'input':
+      return (
+        '直接の要求は ' +
+        (e.requests.join('、') || 'なし') +
+        '。適用するロックは ' +
+        (e.locks.join('、') || 'なし') +
+        '。'
+      );
+    case 'start':
+      return item
+        ? '最初の要求は ' + item + '。子依存の配列が同じ連続した版を一束にします。'
+        : '要求が空なので直ちに確定へ進みます。';
+    case 'try':
+      return (
+        item +
+        ' に対し、' +
+        (candidate(e).length
+          ? sets(candidate(e)) + ' を試します。残りの束は一つ下のスタックに保持します。'
+          : '候補がありません。衝突を記録します。')
+      );
+    case 'activate': {
+      const children = vertices(e)
+        .find((v) => v.name === e.name)
+        .edges.map((edge) => edge.to + ' ' + edge.req);
+      return (
+        e.name +
+        ' に ' +
+        sets(current(e, e.name)) +
+        ' を仮採用。' +
+        (children.length
+          ? '子の要求 ' + children.join('、') + ' を追加します。'
+          : '子依存はありません。')
+      );
+    }
+    case 'filter':
+      return (
+        item + ' との照合後、' + sets(current(e, e.name)) + ' が残りました。このまま次の要求に進みます。'
+      );
+    case 'conflict': {
+      const reason = e.cycle
+        ? '辺の追加で循環が生じます。'
+        : !candidate(e).length
+          ? item + ' の候補がありません。'
+          : current(e, e.name).length
+            ? e.name + ' の仮採用と今回の候補に共通の版がありません。'
+            : item + ' の候補が適合判定に通りません。';
+      return (
+        reason +
+        (e.target < 0
+          ? ' 戻れる状態がなく、解決に失敗します。'
+          : ' ' + destination(e) + ' の選択まで戻り、別の束を試します。')
+      );
+    }
+    case 'rewind':
+      return (
+        'グラフの変更を ' +
+        e.undo.length +
+        ' 件取り消しました。' +
+        e.req +
+        ' の残りの候補束は ' +
+        groups(e.stack.at(-1)) +
+        ' です。'
+      );
+    case 'final':
+      return '各頂点の候補を末尾から調べ、全条件を満たす版を選びました。Shards が依存先から順に並べます。';
+  }
+}
+function sourceLink(kind) {
+  const [, , method, line] = kinds[kind];
+  const path =
+    kind === 'input'
+      ? 'shards/blob/7db0af7a0b098f3da62c3b180ebf03a9be293d12/src/molinillo_solver.cr'
+      : 'crystal-molinillo/blob/v0.2.2/src/molinillo/' + (kind === 'try' ? 'state.cr' : 'resolution.cr');
+  return (
+    '<a target="_blank" rel="noopener" href="https://github.com/crystal-lang/' +
+    path +
+    '#L' +
+    line +
+    '">' +
+    method +
+    ' ↗</a>'
+  );
+}
+
+function table(headers, rows, target = -1) {
+  return (
+    '<table><thead><tr>' +
+    headers.map((h) => '<th>' + escape(h) + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    rows
+      .map(
+        (row, i) =>
+          '<tr class="' +
+          (i === target ? 'target' : '') +
+          '">' +
+          row.map((v) => '<td>' + escape(v) + '</td>').join('') +
+          '</tr>',
+      )
+      .join('') +
+    '</tbody></table>'
+  );
+}
+const text = (s) => '<p>' + escape(s) + '</p>';
+const block = (s) => '<pre>' + escape(s) + '</pre>';
+const prefix = () => events().slice(0, index + 1);
+function details(e) {
+  const name = selected || e.name;
+  const input = events()[0];
+  if (!name)
+    return (
+      text('直接要求') +
+      block(input.requests.join('\n') || 'なし') +
+      text('適用されたロック') +
+      block(input.locks.join('\n') || 'なし')
+    );
+  const versions = current(e, name);
+  const previous = current(events()[index - 1], name);
+  const edges = vertices(e).flatMap((v) =>
+    v.edges.filter((edge) => edge.to === name).map((edge) => v.name + ' → ' + name + ' ' + edge.req),
+  );
+  const roots = input.requests.filter((req) => req.startsWith(name + ' '));
+  const locks = input.locks.filter((req) => req.startsWith(name + ' ')).map((req) => 'lock → ' + req);
+  let html = '';
+  if (name === e.name && e.cycle) html += block(e.cycle);
+  else if (name === e.name && previous.length && ['filter', 'conflict'].includes(e.kind)) {
+    html +=
+      '<pre class="formula">' +
+      escape(
+        sets(previous) +
+          ' ∩ ' +
+          sets(candidate(e)) +
+          ' = ' +
+          sets(previous.filter((v) => candidate(e).includes(v))),
+      ) +
+      '</pre>';
+  } else if (name === e.name && e.stack?.length && e.kind !== 'final') {
+    const top = e.stack.at(-1);
+    html += text((top.type === 'D' ? '試行順' : '試行中') + '　' + groups(top));
+  }
+  html += text([...roots, ...edges, ...locks].join('　／　') || name);
+  html += table(
+    ['公開版 · ' + name, '子依存（上書き前）', '頂点の状態'],
+    Object.entries(result.input.catalog[name]).map(([version, deps]) => [
+      version,
+      Object.entries(deps)
+        .map(([n, r]) => n + ' ' + r)
+        .join(', ') || 'なし',
+      versions.includes(version) ? (e.kind === 'final' ? '確定' : '仮採用') : '—',
+    ]),
+  );
+  return html;
+}
+function comparison() {
+  if (!previousResult) return '';
+  if (previousResult.error || result.error) {
+    const status = (data) => (data.error ? '解決失敗' : '解決成功');
+    return text('前回との比較　' + status(previousResult) + ' → ' + status(result));
+  }
+  const versions = (data) => new Map(data.order.map((p) => [p.name, p.version]));
+  const before = versions(previousResult);
+  const after = versions(result);
+  const names = [...new Set([...before.keys(), ...after.keys()])];
+  const changed = names.filter((name) => before.get(name) !== after.get(name));
+  if (!changed.length) return text('前回と同じパッケージ・版です。');
+  return table(
+    ['変更された依存', '前回', '今回'],
+    changed.map((name) => [name, before.get(name) || '—', after.get(name) || '—']),
+  );
+}
+function inspectView(e) {
+  if (view === 'details') return details(e);
+  if (view === 'result') {
+    if (result.error) return comparison() + text('解決失敗') + block(result.error);
+    return (
+      comparison() +
+      text('インストール順（プレビュー）') +
+      block(result.order.map((p) => p.name + ' ' + p.version).join(' → ') || 'なし') +
+      text('shard.lock（仮想カタログ）') +
+      block(result.lockfile)
+    );
+  }
+  if (view === 'stack')
+    return (
+      text('D = 未試行の束を保持　P = 今回の試行　↓ 末尾が現在地') +
+      table(
+        ['位置', '型', '要求', '候補束（試行順）'],
+        (e.stack ?? []).map((s, i) => [
+          i + (e.target === i ? ' ↶' : ''),
+          s.type,
+          s.req || '完了',
+          groups(s),
+        ]),
+        e.target,
+      ) +
+      text('未処理（次の選択前）　' + (e.pending?.join('、') || 'なし'))
+    );
+  if (view === 'calls') {
+    const rows = prefix().flatMap((step, i) =>
+      (step.queries || []).map((q) => [i + 1, q.method, q.argument, q.values.join(' → ') || '∅']),
+    );
+    return (
+      text('Molinillo → Shards　新しい呼び出しから表示。番号は呼び出し直後の記録です。') +
+      text('ロック　' + (events()[0].locks.join('、') || 'なし') + '　／　search_for の末尾を優先') +
+      table(['記録', 'メソッド', '引数', '返り値'], rows.reverse())
+    );
+  }
+  const conflict = prefix().findLast((step) => step.kind === 'conflict');
+  if (!conflict) return text('この位置までに衝突はありません。');
+  const rewind = prefix().findLast((step) => step.kind === 'rewind' && step.loop === conflict.loop);
+  return (
+    text('直近の衝突　' + conflict.reasons.join(' ／ ')) +
+    block(conflict.paths.map((path) => path.join(' → ')).join('\n')) +
+    text(
+      conflict.target < 0 ? '戻り先なし' : '戻り先　#' + conflict.target + ' ' + destination(conflict),
+    ) +
+    (rewind
+      ? text('Log#pop! の取り消し順（タグを除く）') + block(rewind.undo.join('\n') || 'グラフの変更なし')
+      : '')
+  );
+}
+function inspect() {
+  if (!event()) return;
+  document
+    .querySelectorAll('[data-view]')
+    .forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === view));
+  $('inspector').innerHTML = inspectView(event());
+  $('inspector').scrollTop = 0;
+}
+function graph() {
+  draw(event(), selected, (name) => {
+    selected = name;
+    view = 'details';
+    stop();
+    inspect();
+    graph();
+  });
+}
+function renderTrace() {
+  $('trace').innerHTML = events()
+    .map((e, i) => {
+      const round =
+        e.kind === 'try' ? '<div class="round">LOOP ' + String(e.loop).padStart(2, '0') + '</div>' : '';
+      return (
+        round +
+        '<button class="' +
+        e.kind +
+        '" data-index="' +
+        i +
+        '"><small>' +
+        String(i + 1).padStart(2, '0') +
+        '</small><b>' +
+        kinds[e.kind][0] +
+        '</b><span>' +
+        escape(label(e)) +
+        '</span></button>'
+      );
+    })
+    .join('');
+  $('jump').disabled = !events().some((e) => e.kind === 'conflict');
+}
+function seek(i) {
+  if (!result) return;
+  selected = null;
+  index = Math.min(events().length - 1, Math.max(0, i));
+  const e = event();
+  $('legend').firstElementChild.textContent = e.kind === 'final' ? '確定' : '仮採用';
+  $('scrub').max = events().length - 1;
+  $('scrub').value = index;
+  $('counter').textContent = index + 1 + ' / ' + events().length;
+  $('prev').disabled = $('first').disabled = index === 0;
+  $('next').disabled = $('last').disabled = index === events().length - 1;
+  const trace = $('trace');
+  trace.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  const row = trace.querySelector('[data-index="' + index + '"]');
+  row.setAttribute('aria-current', 'true');
+  const top = row.getBoundingClientRect().top - trace.getBoundingClientRect().top;
+  if (top < 0 || top > trace.clientHeight - row.offsetHeight)
+    trace.scrollTop += top - trace.clientHeight / 2;
+  const heading = e.kind === 'conflict' && e.target < 0 ? '解決不能' : kinds[e.kind][1];
+  $('explain').className = e.kind === 'conflict' ? 'warn' : '';
+  const remaining = e.kind === 'input' ? e.requests : e.pending;
+  $('explain').innerHTML =
+    '<h3><small>' +
+    (e.loop ? 'LOOP ' + e.loop : 'START') +
+    '</small>' +
+    heading +
+    sourceLink(e.kind) +
+    '</h3>' +
+    text(describe(e)) +
+    '<p class="pending-list">' +
+    escape('未処理　' + (remaining.join('　·　') || 'なし')) +
+    '</p>';
+  $('explain').scrollTop = 0;
+  graph();
+  inspect();
+  if ($('next').disabled) stop();
+}
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  $('play').innerHTML = icon('play');
+  $('play').setAttribute('aria-label', '再生');
+}
+function play() {
+  if (!result) return;
+  if (timer) return stop();
+  if ($('next').disabled) seek(0);
+  $('play').innerHTML = icon('pause');
+  $('play').setAttribute('aria-label', '停止');
+  timer = setInterval(() => seek(index + 1), 1400 / parseFloat($('speed').value));
+}
+function go(i) {
+  stop();
+  seek(i);
+}
+function syncEditor() {
+  $('highlight').style.transform =
+    'translate(' + -$('source').scrollLeft + 'px,' + -$('source').scrollTop + 'px)';
+  $('numbers').style.transform = 'translateY(' + -$('source').scrollTop + 'px)';
+}
+function payload() {
+  return JSON.stringify({ source: $('source').value, command, dev: $('dev').checked });
+}
+function edit() {
+  const lines = $('source').value.split('\n');
+  $('numbers').textContent = lines.map((_, i) => i + 1).join('\n');
+  $('highlight').innerHTML = lines
+    .map((line) =>
+      escape(line).replace(/("[^"]*"|^[\w_-]+:|\b\d+\.\d+(?:\.\d+)?)/g, (token) => {
+        const tag = token.startsWith('"') ? 'em' : token.endsWith(':') ? 'b' : 'span';
+        return '<' + tag + '>' + token + '</' + tag + '>';
+      }),
+    )
+    .join('\n');
+  syncEditor();
+  $('dirty').textContent = payload() === lastInput ? '' : '未反映';
+}
+async function run(fresh = false) {
+  stop();
+  const id = ++requestId;
+  const body = payload();
+  $('error').hidden = true;
+  $('run').disabled = true;
+  edit();
+  try {
+    $('dirty').textContent = 'Wasm 実行中…';
+    const data = await solve(body);
+    if (id !== requestId) return;
+    if (data.invalid) throw Error(data.invalid);
+    if (!data.events?.length) throw Error('記録がありません。');
+    previousResult = fresh === true ? null : result;
+    result = data;
+    lastInput = body;
+    view = previousResult ? 'result' : 'details';
+    renderTrace();
+    let at = events().findIndex((e) => e.kind === 'conflict');
+    if (at < 0) at = events().findIndex((e) => e.kind === 'filter');
+    seek(previousResult || at < 0 ? events().length - 1 : at);
+    $('fit').click();
+  } catch (err) {
+    if (id === requestId) {
+      $('error').textContent = (result ? '前回の記録を表示中。' : '') + err.message;
+      $('error').hidden = false;
+    }
+  } finally {
+    if (id === requestId) {
+      $('run').disabled = false;
+      edit();
+    }
+  }
+}
+function setCommand(cmd) {
+  command = cmd;
+  document
+    .querySelectorAll('[data-cmd]')
+    .forEach((b) => b.setAttribute('aria-pressed', b.dataset.cmd === cmd));
+}
+function loadExample() {
+  const example = examples[$('example').selectedIndex];
+  $('source').value = example.source;
+  $('source').scrollTop = $('source').scrollLeft = 0;
+  $('hint').textContent = example.hint;
+  $('dev').checked = true;
+  setCommand('install');
+  run(true);
+}
+$('tabs').onclick = (evt) => {
+  const button = evt.target.closest('button');
+  if (!button) return;
+  view = button.dataset.view;
+  inspect();
+};
+$('trace').onclick = (evt) => {
+  const button = evt.target.closest('button');
+  if (button) go(Number(button.dataset.index));
+};
+$('commands').onclick = (evt) => {
+  if (evt.target.dataset.cmd) {
+    setCommand(evt.target.dataset.cmd);
+    run();
+  }
+};
+$('dev').onchange = () => run();
+$('source').oninput = edit;
+$('source').onscroll = syncEditor;
+$('run').onclick = () => run();
+$('reset').onclick = loadExample;
+$('example').onchange = loadExample;
+$('help').onclick = () => $('guide').showModal();
+$('first').onclick = () => go(0);
+$('prev').onclick = () => go(index - 1);
+$('next').onclick = () => go(index + 1);
+$('last').onclick = () => go(events().length - 1);
+$('play').onclick = play;
+$('scrub').oninput = () => go(Number($('scrub').value));
+$('speed').onchange = () => {
+  if (timer) {
+    stop();
+    play();
+  }
+};
+$('jump').onclick = () => {
+  const ids = events().flatMap((e, i) => (e.kind === 'conflict' ? [i] : []));
+  go(ids.find((i) => i > index) ?? ids[0]);
+};
+document.onkeydown = (evt) => {
+  if ($('guide').open) return;
+  if ((evt.ctrlKey || evt.metaKey) && evt.key === 'Enter') {
+    evt.preventDefault();
+    return run();
+  }
+  if (evt.target.matches('input,textarea,select')) return;
+  if (evt.key === '?') $('guide').showModal();
+  if (evt.key === ' ' && !evt.target.matches('button')) {
+    evt.preventDefault();
+    play();
+  }
+  if (!['ArrowLeft', 'ArrowRight'].includes(evt.key)) return;
+  evt.preventDefault();
+  const delta = evt.key === 'ArrowLeft' ? -1 : 1;
+  let i = index + delta;
+  if (evt.shiftKey) {
+    while (events()[i] && events()[i].kind !== 'try') i += delta;
+  }
+  go(i);
+};
+try {
+  examples = await (await fetch('./examples.json')).json();
+  examples.forEach((ex) => $('example').add(new Option(ex.title)));
+  loadExample();
+} catch {
+  $('error').textContent = '実験例を読み込めません。ページを再読み込みしてください。';
+  $('error').hidden = false;
+}

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shards Observatory</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="icon" href="data:," />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg
+        class="logo"
+        viewBox="0 0 36 36"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M18 2 33 10v16L18 34 3 26V10Z M3 10l15 8 15-8M18 18v16M10 6l15 8v9l-7 4-8-4V14l15-8" />
+      </svg>
+      <h1>Shards <span>Observatory</span></h1>
+      <div class="versions">
+        <a href="https://github.com/crystal-lang/shards/tree/7db0af7" target="_blank">Shards 7db0af7</a>
+        ×
+        <a href="https://github.com/crystal-lang/crystal-molinillo/tree/v0.2.2" target="_blank"
+          >Molinillo 0.2.2</a
+        >
+      </div>
+      <button id="help">使い方 <kbd>?</kbd></button>
+    </header>
+    <main>
+      <aside id="inputs">
+        <div class="bar">
+          <h2><i data-icon="code"></i> 実験設定</h2>
+          <button id="reset">元に戻す</button>
+        </div>
+        <div class="settings">
+          <select id="example" aria-label="シナリオ"></select>
+          <div class="options">
+            <div class="group" id="commands">
+              <button data-cmd="install" aria-pressed="true">install</button
+              ><button data-cmd="update" aria-pressed="false">update</button>
+            </div>
+            <label><input type="checkbox" id="dev" checked /> 開発依存</label>
+          </div>
+        </div>
+        <div class="codebar"><span>experiment.yml</span><span id="dirty"></span></div>
+        <div id="editor">
+          <pre id="numbers" aria-hidden="true"></pre>
+          <pre id="highlight" aria-hidden="true"></pre>
+          <textarea
+            id="source"
+            aria-label="実験用 YAML"
+            spellcheck="false"
+            wrap="off"
+            autocorrect="off"
+            autocapitalize="off"
+          ></textarea>
+        </div>
+        <p id="error" role="alert" hidden></p>
+        <div class="apply">
+          <button id="run"><i data-icon="run"></i> 依存関係を解決 <kbd>⌘ ↵</kbd></button>
+        </div>
+        <p id="hint"></p>
+      </aside>
+      <section id="workspace">
+        <div class="bar">
+          <h2><i data-icon="graph"></i> 依存グラフ</h2>
+          <div id="legend"><span>仮採用</span><span>未処理</span><span>衝突</span></div>
+        </div>
+        <div id="scene">
+          <div id="graph"></div>
+          <div class="tools">
+            <button id="minus" aria-label="縮小">−</button
+            ><button id="fit" aria-label="全体を表示">全体</button
+            ><button id="plus" aria-label="拡大">＋</button>
+          </div>
+        </div>
+        <div id="player">
+          <button id="first" title="最初" aria-label="最初"><i data-icon="first"></i></button>
+          <button id="prev" title="前のイベント (←)" aria-label="前のイベント">
+            <i data-icon="prev"></i>
+          </button>
+          <button id="play" aria-label="再生"><i data-icon="play"></i></button>
+          <button id="next" title="次のイベント (→)" aria-label="次のイベント">
+            <i data-icon="next"></i>
+          </button>
+          <button id="last" title="最後" aria-label="最後"><i data-icon="last"></i></button>
+          <input id="scrub" aria-label="イベント位置" type="range" min="0" max="0" value="0" />
+          <output id="counter"></output>
+          <select id="speed" aria-label="再生速度">
+            <option>0.5×</option>
+            <option selected>1×</option>
+            <option>2×</option>
+            <option>4×</option>
+          </select>
+        </div>
+        <div id="explain" aria-live="polite"></div>
+        <nav id="tabs" aria-label="観測内容">
+          <button data-view="details" aria-pressed="true">候補と条件</button>
+          <button data-view="stack">スタック</button>
+          <button data-view="calls">Shards 呼び出し</button>
+          <button data-view="undo">巻き戻し</button>
+          <button data-view="result">解決結果</button>
+        </nav>
+        <div id="inspector"></div>
+      </section>
+      <aside id="history">
+        <div class="bar">
+          <h2><i data-icon="trace"></i> 実行トレース</h2>
+          <button id="jump">衝突へ ↓</button>
+        </div>
+        <div id="trace"></div>
+      </aside>
+    </main>
+    <dialog id="guide">
+      <form method="dialog"><button aria-label="閉じる">×</button></form>
+      <h2>Shards と Molinillo を観察する</h2>
+      <p>
+        例を選ぶと実行し、最初の衝突または絞り込みで停止します。再生ボタンと ← →
+        で記録を移動できます。Space で再生・停止、Shift + ← → で周を移動します。
+      </p>
+      <h3>実験用 YAML</h3>
+      <p>
+        dependencies は直接の要求、development_dependencies は開発用です。catalog はパッケージ名 → 版 →
+        子依存の対応です。条件は "*"、"~> 1.0"、">= 1, &lt; 2"、"!= 1.0.2"
+        などを指定します。子依存がなければ {} と書きます。
+      </p>
+      <p>
+        install は lock のうち適用できる固定版を使い、全体の update はロックを外します。overrides
+        は同名の依存要求を置き換えます。編集後は「依存関係を解決」で再実行します。コマンドと開発依存の変更は即時に反映されます。
+      </p>
+      <h3>観察の範囲</h3>
+      <p>
+        ブラウザ内の WebAssembly で Shards::MolinilloSolver と Molinillo
+        を実行します。パッケージはメモリ内のカタログから取得します。インストール順と lock
+        の出力はプレビューです。実験は最大24パッケージ、各20版、400イベントです。
+      </p>
+      <p>
+        グラフの頂点を選ぶと、その時点の条件と全リリースを確認できます。再実行すると「解決結果」で前回との差がわかります。↗
+        は観測した処理のソースです。
+      </p>
+      <p>
+        入力はブラウザ内で処理します。<a href="https://github.com/kojix2/shards-observatory">GitHub</a> ·
+        <a href="./licenses/index.html">ライセンス</a>
+      </p>
+    </dialog>
+  </body>
+</html>
