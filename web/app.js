@@ -1,6 +1,7 @@
 import { draw } from './graph.js';
 import { solve } from './solver.js';
 import { setupAudit } from './audit-view.js';
+import { setupUml } from './uml.js';
 import { changedChecks, exclusions, orderSources, orderSummary } from './diagnostics.js';
 
 const $ = (id) => document.getElementById(id);
@@ -508,6 +509,7 @@ function showRecording(data, body, at, findings = []) {
   renderTrace();
   seek(at);
   $('fit').click();
+  uml.refresh();
 }
 
 async function run(fresh = false, replay) {
@@ -580,8 +582,9 @@ function loadExample() {
   $('hint').textContent = example.hint;
   $('dev').checked = true;
   setCommand('install');
-  run(true);
+  return run(true);
 }
+const uml = setupUml({ events, position: () => index, stop, go, kinds });
 const openAudit = setupAudit(async (source, at, findings) => {
   stop();
   if (!source) {
@@ -674,7 +677,7 @@ $('jump').onclick = () => {
   go(ids.find((i) => i > index) ?? ids[0]);
 };
 document.onkeydown = (evt) => {
-  if ($('guide').open || $('audit').open) return;
+  if ($('guide').open || $('audit').open || $('uml').open) return;
   if ((evt.ctrlKey || evt.metaKey) && evt.key === 'Enter') {
     evt.preventDefault();
     return run();
@@ -699,8 +702,10 @@ try {
   examples.forEach((ex) => $('example').add(new Option(ex.title)));
   const requested = examples.findIndex((ex) => ex.id && location.hash === '#' + ex.id);
   if (requested >= 0) $('example').selectedIndex = requested;
-  loadExample();
+  await loadExample();
 } catch {
   $('error').textContent = '実験例を読み込めません。ページを再読み込みしてください。';
   $('error').hidden = false;
 }
+uml.openLink();
+window.addEventListener('hashchange', uml.openLink);

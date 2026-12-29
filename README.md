@@ -23,6 +23,22 @@ GitHub Pages は main への push 時に同梱の Wasm をテストし、`web/` 
 - 「install と update」で update を選ぶとロックを外して全体を再計算します。「解決結果」で前回の版と比較し、先頭のイベントと「Shards 呼び出し」でロック適用前後を確認できます。
 - 矢印キーで1イベントずつ、Shift と矢印キーで試行の先頭に移動します。イベント番号と LOOP はそれぞれ観測時点と Molinillo の主ループの周回数です。グラフの頂点を選択するとその頂点の依存条件を確認できます。
 
+### UML 図鑑
+
+画面上部の「UML」から 8 種類・9 枚の図を開けます。図の要素を選ぶと、役割と対応するソースへのリンクが表示されます。小さな画面では図をスクロールするか「全体」で縮小してください。
+
+| 見たいもの | 図 |
+| --- | --- |
+| Shards と Molinillo の 2 つの Resolver、両者をつなぐ MolinilloSolver | [クラス図](https://kojix2.github.io/shards-observatory/#uml/classes) |
+| 候補束を管理するスタック、依存グラフ、変更履歴 | [内部クラス図](https://kojix2.github.io/shards-observatory/#uml/internals) |
+| 各頂点の payload と親からの要求 | [オブジェクト図](https://kojix2.github.io/shards-observatory/#uml/objects) |
+| 解決時に Molinillo から Shards に問い合わせる順序 | [シーケンス図](https://kojix2.github.io/shards-observatory/#uml/sequence) |
+| 候補の試行、衝突、巻き戻し | [アクティビティ図](https://kojix2.github.io/shards-observatory/#uml/activity) |
+| 未採用から仮採用、確定までの頂点の変化 | [状態マシン図](https://kojix2.github.io/shards-observatory/#uml/states) |
+| Observatory の使い方、Worker の役割、配信と実行の場所 | [ユースケース図](https://kojix2.github.io/shards-observatory/#uml/usecases)・[コンポーネント図](https://kojix2.github.io/shards-observatory/#uml/components)・[配置図](https://kojix2.github.io/shards-observatory/#uml/deployment) |
+
+緑の丸が付く 2 枚は直近の実行記録と連動します。図鑑内で移動した位置は「記録へ移動」で本画面に反映され、閉じるだけなら元の位置に戻ります。ほかの図は同梱の実装の要点を手作業で整理したものです。リンクは図の種類だけを指定し、編集中の YAML や再生位置は含みません。
+
 ### PR #15 を再現する
 
 [順序比較を開く](https://kojix2.github.io/shards-observatory/#pr15)と、[crystal-molinillo #15](https://github.com/crystal-lang/crystal-molinillo/pull/15) の例を Molinillo 0.2.2 で2回実行します。直接依存の記述順だけを入れ替え、同じカタログと設定を使います。ブラウザでは PR 適用前の版を使います。

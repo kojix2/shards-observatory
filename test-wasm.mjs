@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { execute } from './web/engine.js';
+import { diagram, diagrams } from './web/uml-diagrams.js';
 import { changedChecks, exclusions, orderSources, orderSummary } from './web/diagnostics.js';
 
 const wasm = await WebAssembly.compile(readFileSync(process.argv[2]));
@@ -19,6 +20,34 @@ async function solve(source, command = 'install', dev = true) {
   return data;
 }
 
+// Every selectable element must lead to an explanation and an implementation.
+for (const id of Object.keys(diagrams)) {
+  const view = diagram(id);
+  for (const [, key] of view.svg.matchAll(/data-node="([^"]+)"/g)) {
+    const [title, description, url] = view.lookup(key);
+    assert.ok(title && description, key);
+    assert.ok(url.startsWith('https://github.com/'), url);
+  }
+  assert.ok(view.lookup(view.selected));
+}
+function checkDiagrams(events) {
+  for (const event of events) {
+    const activity = diagram('activity', event);
+    assert.equal(activity.selected, event.kind);
+    assert.ok(activity.svg.includes('data-node="' + event.kind + '"'));
+    const objects = diagram('objects', event);
+    assert.ok(objects.lookup(objects.selected));
+    assert.equal(objects.svg.match(/data-node=/g)?.length ?? 0, event.graph?.length ?? 0);
+    for (const [i, vertex] of (event.graph ?? []).entries()) {
+      const [title, detail] = objects.lookup('v' + i);
+      assert.equal(title, vertex.name + ' : Vertex');
+      for (const version of vertex.versions) assert.ok(detail.includes(version));
+      if (event.kind === 'final') assert.match(detail, /payload = Spec/);
+    }
+  }
+}
+const hostile = { name: '"><script>', versions: ['<iframe>'], edges: [], root: true };
+assert.doesNotMatch(diagram('objects', { graph: [hostile] }).svg, /<script>|<iframe>/);
 assert.equal(cases.length, 8);
 let count = 0;
 for (const [index, example] of cases.entries()) {
@@ -27,11 +56,13 @@ for (const [index, example] of cases.entries()) {
       const data = await solve(example.source, command, dev);
       count++;
       assert.ok(!data.invalid, data.invalid);
+      checkDiagrams(data.events);
       const last = data.events.at(-1);
       if (example.id === 'pr15') {
         // Pin the order-dependent bug in 0.2.2, including the observation that explains it.
         const [, swapped] = orderSources(example);
         const other = await solve(swapped, command, dev);
+        checkDiagrams(other.events);
         count++;
         assert.deepEqual(data.input, other.input);
         const failed = orderSummary(data);
@@ -84,7 +115,9 @@ for (const [index, example] of cases.entries()) {
 }
 assert.ok((await solve('catalog: [')).invalid);
 assert.ok((await solve('dependencies: {missing: "*"}\ncatalog: {}')).invalid);
-assert.deepEqual((await solve('catalog: {}')).order, []);
+const empty = await solve('catalog: {}');
+assert.deepEqual(empty.order, []);
+checkDiagrams(empty.events);
 console.log(
   count + ' scenarios + invalid and empty inputs passed' + (compare ? ' (native trace parity)' : ''),
 );

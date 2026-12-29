@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Shards Observatory</title>
     <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="uml.css" />
     <link rel="icon" href="data:," />
     <script type="module" src="app.js"></script>
   </head>
@@ -30,6 +31,7 @@
         >
       </div>
       <button id="verify" aria-haspopup="dialog" disabled>全探索で検証</button>
+      <button id="open-uml" aria-haspopup="dialog"><i data-icon="graph"></i> UML</button>
       <button id="help">使い方 <kbd>?</kbd></button>
     </header>
     <main>
@@ -119,6 +121,34 @@
         <div id="trace"></div>
       </aside>
     </main>
+    <dialog id="uml" aria-labelledby="uml-title">
+      <div class="uml-head">
+        <h2 id="uml-title"><i data-icon="graph"></i> UML 図鑑</h2>
+        <span>Shards × Molinillo</span
+        ><small>図の要素を選ぶと解説とソースを表示　<span>●</span> 実行記録と連動</small>
+        <button id="uml-close" aria-label="UML 図鑑を閉じる">×</button>
+      </div>
+      <nav id="uml-menu" aria-label="UML 図の種類"></nav>
+      <div class="uml-toolbar">
+        <h3 id="uml-topic"></h3>
+        <button id="uml-minus" aria-label="縮小">−</button>
+        <button id="uml-fit" title="図全体を表示">全体</button>
+        <button id="uml-plus" aria-label="拡大">＋</button>
+      </div>
+      <div id="uml-canvas" tabindex="0" role="region" aria-labelledby="uml-topic"></div>
+      <div id="uml-steps" hidden>
+        <output id="uml-counter" for="uml-time"></output>
+        <button id="uml-back" aria-label="前のイベント"><i data-icon="prev"></i></button>
+        <input type="range" id="uml-time" min="0" aria-label="実行記録の位置" />
+        <button id="uml-forward" aria-label="次のイベント"><i data-icon="next"></i></button>
+        <button id="uml-jump">記録へ移動 ↗</button>
+      </div>
+      <div id="uml-note" aria-live="polite">
+        <strong id="uml-name"></strong>
+        <a id="uml-source" target="_blank" rel="noopener">ソース ↗</a>
+        <p id="uml-description"></p>
+      </div>
+    </dialog>
     <dialog id="audit" aria-labelledby="audit-title">
       <div class="audit-head">
         <h2 id="audit-title">全探索で検証</h2>
@@ -132,6 +162,10 @@
       <p>
         例を選ぶと実行し、最初の衝突または絞り込みで停止します。再生ボタンと ← →
         で記録を移動できます。Space で再生・停止、Shift + ← → で周を移動します。
+      </p>
+      <h3>UML 図鑑</h3>
+      <p>
+        上部の「UML」で図を切り替え、図中の要素を選ぶと解説とソースを確認できます。オブジェクト図とアクティビティ図では直近の実行記録をたどれます。「記録へ移動」でその時点を本画面に表示します。
       </p>
       <h3>PR #15 の再現</h3>
       <p>
