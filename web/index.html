@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="uml.css" />
     <link rel="stylesheet" href="lab.css" />
+    <link rel="stylesheet" href="dock.css" />
     <link rel="icon" href="data:," />
     <script type="module" src="app.js"></script>
   </head>
@@ -29,7 +30,9 @@
       </div>
       <span id="runtime" role="status">Wasm 準備中</span>
       <button id="verify" aria-haspopup="dialog" disabled>全探索で検証</button>
-      <button id="open-uml" aria-haspopup="dialog"><i data-icon="graph"></i> UML</button>
+      <button id="toggle-uml" aria-pressed="false" aria-controls="dock" title="実行画面に UML を並べる">
+        <i data-icon="split"></i> UML<span>を並べる</span>
+      </button>
       <button id="help">使い方 <kbd>?</kbd></button>
     </header>
     <main>
@@ -67,6 +70,36 @@
           <button id="run"><i data-icon="run"></i> 依存関係を解決 <kbd>⌘ ↵</kbd></button>
         </div>
         <p id="hint"></p>
+      </aside>
+      <aside id="dock" aria-label="実行に連動する UML" hidden>
+        <div class="bar">
+          <select id="dock-kind" aria-label="並べる UML 図">
+            <option value="activity">アクティビティ図</option>
+            <option value="sequence">シーケンス図</option>
+            <option value="internals">クラス図・内部</option>
+            <option value="objects">オブジェクト図</option>
+            <option value="components">コンポーネント図</option>
+          </select>
+          <button id="dock-minus" aria-label="UML を縮小">−</button>
+          <button id="dock-fit" title="図全体を表示">全体</button>
+          <button id="dock-plus" aria-label="UML を拡大">＋</button>
+          <button id="open-uml" aria-haspopup="dialog" title="UML 図鑑を開く">図鑑</button>
+          <button id="dock-close" aria-label="UML を閉じる" title="実験設定に戻る">×</button>
+        </div>
+        <div
+          id="dock-canvas"
+          class="uml-canvas"
+          role="region"
+          aria-label="実行中の UML 図"
+          tabindex="0"
+        ></div>
+        <div id="dock-note">
+          <div>
+            <small id="dock-step"></small><strong id="dock-title"></strong
+            ><a id="dock-source" target="_blank" rel="noopener">ソース ↗</a>
+          </div>
+          <p id="dock-detail"></p>
+        </div>
       </aside>
       <section id="workspace">
         <div class="bar scene-bar">
@@ -182,7 +215,13 @@
         <button id="uml-fit" title="図全体を表示">全体</button>
         <button id="uml-plus" aria-label="拡大">＋</button>
       </div>
-      <div id="uml-canvas" tabindex="0" role="region" aria-labelledby="uml-topic"></div>
+      <div
+        id="uml-canvas"
+        class="uml-canvas"
+        tabindex="0"
+        role="region"
+        aria-labelledby="uml-topic"
+      ></div>
       <div id="uml-steps" hidden>
         <output id="uml-counter" for="uml-time"></output>
         <button id="uml-play" aria-label="再生">▶</button>
@@ -230,6 +269,18 @@
         ログの絞り込みは一覧だけに適用されます。保存ボタンで直近の実行に使った YAML と全イベントを JSON
         で保存できます。
       </p>
+      <h3>実行画面に UML を並べる</h3>
+      <p>
+        上部の「UML
+        を並べる」で、同じ再生位置の図を表示します。スマホでは「UML」を押すと再生バーの下に現れます。
+        アクティビティ図の操作を選ぶと次の登場箇所へ移動します。シーケンス図の行は Shards
+        への問い合わせ、内部クラス図の各クラスはそのクラスが関わる処理、オブジェクト図の頂点は候補と条件に連動します。
+      </p>
+      <p>
+        再生の単位はメイン画面の図で決まります。「Shards
+        連携」とシーケンス図を並べると、問い合わせを一つずつ再生できます。PC
+        では上部から別の例を実行できます。YAML の編集に戻るには UML 欄の × を押します。
+      </p>
       <h3>UML 図鑑</h3>
       <p>
         「クラス図・内部」では Molinillo
@@ -240,7 +291,8 @@
         Worker の処理を確認できます。再生間隔は説明用です。
       </p>
       <p>
-        上部の「UML」で図を切り替え、図中の要素を選ぶと解説とソースを確認できます。オブジェクト図とアクティビティ図では直近の実行記録をたどれます。「記録へ移動」でその時点を本画面に表示します。
+        UML
+        欄の「図鑑」で全9枚を開き、図中の要素を選ぶと解説とソースを確認できます。図鑑のシーケンス図は成功時の典型例です。実際の問い合わせは並列表示で確認してください。「記録へ移動」でその時点を本画面に表示します。
       </p>
       <h3>PR #15 の再現</h3>
       <p>
@@ -276,7 +328,8 @@
       </p>
       <p>
         グラフの頂点を選ぶと、その時点の条件と全リリースを確認できます。再実行すると「解決結果」で前回との差がわかります。
-        コード表示では、観測用の処理を追加する前の定義を掲載しています。「GitHub ↗」から元のファイルを開けます。
+        コード表示では、観測用の処理を追加する前の定義を掲載しています。「GitHub
+        ↗」から元のファイルを開けます。
       </p>
       <p>
         入力はブラウザ内で処理します。<a href="https://github.com/kojix2/shards-observatory">GitHub</a> ·

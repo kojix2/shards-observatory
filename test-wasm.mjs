@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { execute } from './web/engine.js';
-import { diagram, diagrams } from './web/uml-diagrams.js';
+import { diagram, diagrams, dockDiagram } from './web/uml-diagrams.js';
 import { solveFlow } from './web/component-flow.js';
 import { internalFlow, classes } from './web/internal-flow.js';
 import { timeline } from './web/steps.js';
@@ -109,7 +109,31 @@ for (const id of Object.keys(diagrams)) {
   assert.ok(view.lookup(view.selected));
 }
 function checkDiagrams(events) {
-  for (const event of events) {
+  const calls = timeline(events, 'provider'),
+    ops = timeline(events, 'inside');
+  for (const [i, f] of calls.frames.entries()) {
+    const view = dockDiagram('sequence', events[f.index], { steps: calls, cursor: i });
+    assert.equal(view.selected, 'q' + i);
+    assert.ok(view.svg.includes('data-node="' + view.selected + '"'));
+    if (f.query) {
+      const [method, detail] = view.lookup(view.selected);
+      assert.equal(method, f.query.method);
+      assert.ok(detail.includes(f.query.argument));
+      assert.ok(detail.includes(f.query.values.join(' · ') || '∅'));
+    }
+  }
+  for (const [i, event] of events.entries()) {
+    for (const id of ['activity', 'objects', 'internals', 'components']) {
+      const frame =
+        id === 'internals'
+          ? ops.frames[ops.focus[i]]
+          : { from: 'resolution', to: 'resolution', title: 'test', detail: '' };
+      const view = dockDiagram(id, event, { frame });
+      assert.ok(view.lookup(view.selected));
+      assert.doesNotMatch(view.svg, /url\(#uml-|id="uml-|NaN|undefined/);
+      if (id === 'activity') assert.equal(view.selected, event.kind);
+      if (id === 'internals') assert.equal(view.selected, frame.to);
+    }
     const activity = diagram('activity', event);
     assert.equal(activity.selected, event.kind);
     assert.ok(activity.svg.includes('data-node="' + event.kind + '"'));
@@ -126,6 +150,12 @@ function checkDiagrams(events) {
 }
 const hostile = { name: '"><script>', versions: ['<iframe>'], edges: [], root: true };
 assert.doesNotMatch(diagram('objects', { graph: [hostile] }).svg, /<script>|<iframe>/);
+const malicious = { method: 'search_for', argument: hostile.name, values: hostile.versions };
+const queries = timeline([{ kind: 'start', queries: [malicious] }], 'provider');
+assert.doesNotMatch(
+  dockDiagram('sequence', null, { steps: queries, cursor: 0 }).svg,
+  /<script>|<iframe>/,
+);
 assert.doesNotMatch(
   diagram('components', null, {
     from: 'app',

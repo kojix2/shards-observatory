@@ -314,7 +314,7 @@ export function setupLab({ events, go, stop, recording, body }) {
     $('expand').title = on ? '元の大きさに戻す' : '図を拡大';
     $('expand').setAttribute('aria-label', $('expand').title);
     $('expand').setAttribute('aria-pressed', on);
-    for (const id of ['inputs', 'readings', 'history']) $(id).inert = on;
+    for (const id of ['inputs', 'dock', 'readings', 'history']) $(id).inert = on;
     document.querySelector('header').inert = on;
   }
   $('expand').onclick = expand;
@@ -327,6 +327,11 @@ export function setupLab({ events, go, stop, recording, body }) {
       expand();
   });
   return {
+    getTimeline,
+    seek(mode, position) {
+      steps = getTimeline(mode);
+      go(steps.frames[position].index, position);
+    },
     reset,
     render,
     annotation,

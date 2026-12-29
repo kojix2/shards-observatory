@@ -4,12 +4,14 @@ import { draw } from './graph.js';
 import { solve } from './solver.js';
 import { setupAudit } from './audit-view.js';
 import { setupUml } from './uml.js';
+import { setupDock } from './dock.js';
 import { changedChecks, exclusions, orderSources, orderSummary } from './diagnostics.js';
 
 const $ = (id) => document.getElementById(id);
 const escape = (value) =>
   String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const paths = {
+  split: 'M3 4h18v16H3zM11 4v16M6 8h2M6 12h2',
   transfer: 'M3 7h18l-5-5m5 15H3l5 5',
   expand: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
   save: 'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
@@ -340,14 +342,15 @@ function inspect() {
     $('inspector').scrollTop =
       active.getBoundingClientRect().top - $('inspector').getBoundingClientRect().top - 12;
 }
+function inspectVertex(name) {
+  selected = name;
+  view = 'details';
+  stop();
+  inspect();
+  graph();
+}
 function graph() {
-  draw(event(), selected, (name) => {
-    selected = name;
-    view = 'details';
-    stop();
-    inspect();
-    graph();
-  });
+  draw(event(), selected, inspectVertex);
 }
 function renderTrace() {
   const filter = $('filter-trace').value;
@@ -397,6 +400,15 @@ $('filter-trace').onchange = () => {
   renderTrace();
   if (result) seek(index, lab.position);
 };
+function followTrace() {
+  const trace = $('trace'),
+    row = trace.querySelector('[aria-current]');
+  if (!row) return;
+  const top = row.getBoundingClientRect().top - trace.getBoundingClientRect().top;
+  if (top < 0 || top > trace.clientHeight - row.offsetHeight)
+    trace.scrollTop += top - trace.clientHeight / 2;
+}
+new ResizeObserver(followTrace).observe($('trace'));
 function seek(i, position) {
   if (!result) return;
   selected = null;
@@ -404,6 +416,7 @@ function seek(i, position) {
   const e = event();
   $('legend').firstElementChild.textContent = e.kind === 'final' ? '確定' : '仮採用';
   const graphMode = lab.render(index, position);
+  dock.render(index);
   $('scrub').max = lab.length - 1;
   $('scrub').value = lab.position;
   $('counter').textContent = lab.position + 1 + ' / ' + lab.length;
@@ -414,9 +427,7 @@ function seek(i, position) {
   const row = trace.querySelector('[data-index="' + index + '"]');
   if (row) {
     row.setAttribute('aria-current', 'true');
-    const top = row.getBoundingClientRect().top - trace.getBoundingClientRect().top;
-    if (top < 0 || top > trace.clientHeight - row.offsetHeight)
-      trace.scrollTop += top - trace.clientHeight / 2;
+    followTrace();
   }
   const frame = lab.annotation();
   const heading =
@@ -580,6 +591,7 @@ async function run(fresh = false, replay) {
     if (id === requestId) {
       $('error').textContent = (result ? '前回の記録を表示中。' : '') + err.message;
       $('error').hidden = false;
+      if (dock.visible()) dock.show(null);
     }
   } finally {
     if (id === requestId) {
@@ -600,6 +612,13 @@ function loadExample() {
   auditBackup = null;
   $('restore-audit').hidden = true;
   const example = examples[$('example').selectedIndex];
+  if (location.hash === '#pr15' || (!location.hash && example.id === 'pr15')) {
+    history.replaceState(
+      null,
+      '',
+      location.pathname + location.search + (example.id === 'pr15' ? '#pr15' : ''),
+    );
+  }
   $('source').value = example.source;
   $('source').scrollTop = $('source').scrollLeft = 0;
   $('hint').textContent = example.hint;
@@ -607,7 +626,9 @@ function loadExample() {
   setCommand('install');
   return run(true);
 }
+const dock = setupDock({ lab, events, stop, go, inspectVertex, position: () => index });
 const uml = setupUml({
+  dock,
   events,
   position: () => index,
   stop,
@@ -735,6 +756,7 @@ try {
   await loadExample();
 } catch {
   $('error').textContent = '実験例を読み込めません。ページを再読み込みしてください。';
+  if (dock.visible()) dock.show(null);
   $('error').hidden = false;
 }
 uml.openLink();

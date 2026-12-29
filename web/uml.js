@@ -8,7 +8,7 @@ import { exclusions, changedChecks } from './diagnostics.js';
 const $ = (id) => document.getElementById('uml-' + id);
 const dialog = document.getElementById('uml');
 
-export function setupUml({ events, position, stop, go, recording, body, showReport }) {
+export function setupUml({ events, position, stop, go, recording, body, showReport, dock }) {
   const canvas = $('canvas'),
     time = $('time'),
     menu = $('menu');
@@ -212,7 +212,7 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     });
   }
   mode.onchange = loadFlow;
-  function show(key) {
+  function show(key, fromDock = false) {
     cancel();
     id = key;
     mode.hidden = !animated();
@@ -231,23 +231,32 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     buttons.get(id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
     $('topic').textContent = diagrams[id].topic;
     canvas.scrollTo(0, 0);
-    if (animated()) loadFlow();
+    if (fromDock && animated() && trace.length) {
+      if (id === 'internals') {
+        mode.value = 'detail';
+        frames = internalFlow(trace, 'detail');
+        seek(dock.focus);
+      } else {
+        frames = solveFlow(recording(), body());
+        seek(frames.findIndex((f) => f.index === at && f.to === 'resolution'));
+      }
+    } else if (animated()) loadFlow();
     else render();
     // A scenario fragment such as #pr15 must survive opening the atlas.
     if (!location.hash || location.hash.startsWith('#uml')) history.replaceState(null, '', '#uml/' + id);
   }
-  function open(key) {
+  function open(key, fromDock = false) {
     stop();
     trace = events();
     at = position();
     if (!dialog.open) dialog.showModal();
-    show(key);
+    show(key, fromDock);
   }
   function openLink() {
     const match = location.hash.match(/^#uml(?:\/([a-z]+))?$/);
     if (match) open(buttons.has(match[1]) ? match[1] : 'classes');
   }
-  document.getElementById('open-uml').onclick = () => open(id);
+  document.getElementById('open-uml').onclick = () => open(dock.kind(), true);
   $('close').onclick = () => dialog.close();
   dialog.onclose = () => {
     cancel();
@@ -296,8 +305,12 @@ export function setupUml({ events, position, stop, go, recording, body, showRepo
     pause();
     dialog.close();
     if (trace !== events()) return;
-    if (checking()) showReport();
-    else go(at);
+    if (checking()) return showReport();
+    if (dock.visible() && diagrams[id].live) {
+      dock.show(id);
+      if (id === 'internals' && mode.value === 'detail') return dock.seekInside(cursor);
+    }
+    go(at);
   };
   return {
     openLink,

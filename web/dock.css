@@ -1,0 +1,187 @@
+#toggle-uml {
+  color: var(--teal);
+  border: 1px solid #b9dbd6;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 6px 10px;
+  gap: 0;
+}
+#toggle-uml .icon {
+  margin-right: 6px;
+}
+#toggle-uml:hover,
+#toggle-uml[aria-pressed='true'] {
+  background: var(--light);
+}
+#dock[hidden] {
+  display: none;
+}
+header:has(.settings) .versions {
+  display: none;
+}
+header .settings {
+  flex: 1;
+  max-width: 500px;
+  flex-wrap: nowrap;
+  padding: 0 8px;
+  min-width: 0;
+}
+header .settings .options {
+  width: auto;
+}
+header:has(.settings) h1 {
+  white-space: nowrap;
+}
+@media (max-width: 1000px) {
+  header .settings .options {
+    display: none;
+  }
+}
+#dock {
+  grid-column: 1/6;
+  grid-row: 1;
+}
+@media (min-width: 751px) {
+  main:has(#dock:not([hidden])) #inputs {
+    display: none;
+  }
+  #dock:not([hidden]) + #workspace {
+    grid-column: 6/-1;
+  }
+}
+#dock .bar {
+  padding: 0 10px;
+  gap: 3px;
+}
+#dock-kind {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 5px 0;
+  margin-right: auto;
+  color: var(--ink);
+}
+#dock .bar button {
+  flex: none;
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px;
+}
+#dock #dock-close {
+  color: var(--muted);
+  font-size: 20px;
+}
+#dock-canvas {
+  flex: 1;
+  --travel: 0.6s;
+}
+#dock-canvas [aria-pressed='true'] .face {
+  stroke-width: 3;
+  fill: var(--wash);
+}
+#dock-canvas [aria-pressed='true'] .bold {
+  font-weight: 750;
+}
+#dock:has(option[value='activity']:checked) #dock-canvas [aria-pressed='true'] .face {
+  fill: var(--tone);
+}
+#dock:has(option[value='activity']:checked) #dock-canvas [aria-pressed='true'] .bold {
+  fill: white;
+}
+#dock-canvas .face {
+  transition: fill 0.16s;
+}
+#dock-note {
+  border-top: 1px solid var(--line);
+  padding: 8px 14px;
+  min-height: 66px;
+  height: 74px;
+  overflow: auto;
+}
+#dock-note > div {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+#dock-step {
+  font: 11px var(--mono);
+  color: var(--teal);
+  white-space: nowrap;
+}
+#dock-title {
+  font: 600 13px var(--mono);
+  overflow-wrap: anywhere;
+}
+#dock-source {
+  font-size: 12px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+#dock-detail {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #435e72;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  #dock-kind {
+    font-size: 12px;
+  }
+  #dock .bar {
+    padding: 0 5px;
+  }
+  #dock .bar button {
+    padding: 5px 4px;
+  }
+  #dock-note {
+    padding: 8px;
+  }
+  #dock-title {
+    font-size: 12px;
+  }
+}
+@media (max-width: 750px) {
+  #toggle-uml {
+    padding: 6px;
+    font-size: 12px;
+  }
+  #toggle-uml .icon,
+  #toggle-uml span {
+    display: none;
+  }
+  #dock {
+    order: 1;
+    height: clamp(314px, 43dvh, 430px);
+  }
+  #history {
+    order: 2;
+  }
+  #readings {
+    order: 3;
+  }
+  #inputs {
+    order: 4;
+  }
+  #dock:not([hidden]) + #workspace:not(.expanded) #scene {
+    min-height: clamp(185px, 26dvh, 256px);
+  }
+  #dock .bar {
+    height: 40px;
+  }
+  #dock-note {
+    height: 65px;
+    min-height: 0;
+  }
+  #dock-step,
+  #dock-source {
+    font-size: 10px;
+  }
+  #dock-detail {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dock-canvas .face {
+    transition: none;
+  }
+}

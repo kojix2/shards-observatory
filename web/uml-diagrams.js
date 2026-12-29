@@ -578,6 +578,134 @@ const dot = (x, y, end = false) =>
   `<circle cx="${x}" cy="${y}" r="8" fill="#254851"/>` +
   (end ? `<circle cx="${x}" cy="${y}" r="13" stroke="#254851" fill="none" stroke-width="2"/>` : '');
 const diamond = (x, y) => line(`M${x} ${y - 17}l20 17-20 17-20-17Z`, 'choice');
+// The dock shares one document with the atlas. Each SVG needs its own markers.
+function dockView(view) {
+  return {
+    ...view,
+    svg: view.svg
+      .replaceAll('<marker id="uml-', '<marker id="dock-')
+      .replaceAll('marker-end="url(#uml-', 'marker-end="url(#dock-'),
+  };
+}
+
+function smallActivity(event) {
+  const step = (key, x, y, w, s, tone = 'blue') =>
+    group(key, box(x - w / 2, y - 16, w, 32, 'face', 12) + txt(x, y + 5, s, 'bold'), tone);
+  const flow = (d) => arrow(d, 'solid');
+  const test = (x, y) => line(`M${x} ${y - 11}l15 11-15 11-15-11Z`, 'choice');
+  const body = [
+    dot(20, 28),
+    flow('M28 28H46'),
+    step('input', 107, 28, 122, '要求を準備', 'mint'),
+    flow('M168 28H196'),
+    step('start', 260, 28, 128, '初期化'),
+    flow('M260 44V68'),
+    test(260, 79),
+    flow('M275 79H363'),
+    label(319, 69, '要求なし'),
+    step('final', 419, 79, 112, '版を確定', 'mint'),
+    flow('M475 79H493'),
+    dot(506, 79, true),
+    flow('M260 90V118'),
+    label(300, 108, '要求あり'),
+    step('try', 260, 134, 146, '候補束を試す'),
+    flow('M260 150V172'),
+    test(260, 183),
+    flow('M245 183H103V212'),
+    label(158, 173, '新規・適合'),
+    flow('M260 194V212'),
+    flow('M275 183H425V212'),
+    label(375, 173, '共通版なし・循環等'),
+    step('activate', 103, 228, 126, '仮採用', 'mint'),
+    step('filter', 260, 228, 136, '共通版に絞る', 'mint'),
+    step('conflict', 425, 228, 150, '衝突・復元先探索', 'coral'),
+    flow('M425 244V259'),
+    test(425, 270),
+    flow('M410 270H260V293'),
+    label(338, 261, '戻れる'),
+    flow('M425 281V293'),
+    label(468, 287, 'なし'),
+    step('rewind', 260, 309, 136, '巻き戻す', 'amber'),
+    step('fail', 425, 309, 106, '解決失敗', 'coral'),
+    flow('M478 309H493'),
+    dot(506, 309, true),
+    flow('M192 309H19V79H245'),
+    label(119, 69, '次の LOOP'),
+    flow('M103 244V281H19'),
+    flow('M260 244V254H19'),
+  ].join('');
+  return { body, w: 530, h: 342, selected: event.kind };
+}
+
+// Each row is one recorded request and its reply, with the surrounding steps for context.
+function exchanges(steps, cursor) {
+  const first = Math.max(0, Math.min(cursor - 1, steps.frames.length - 3));
+  const details = {},
+    end = steps.frames.slice(first, first + 3);
+  const parts = [
+    box(10, 7, 130, 29),
+    txt(75, 27, 'Molinillo', 'code bold'),
+    box(354, 7, 130, 29),
+    txt(419, 27, 'Shards', 'code bold'),
+    line('M75 36V314M419 36V314', 'lifeline'),
+  ];
+  end.forEach(({ query: q, index, method }, i) => {
+    const y = 47 + 89 * i,
+      key = 'q' + (first + i);
+    const arg = q?.argument || '引数なし',
+      answer = q?.values.join(' · ') || '∅';
+    const description = q
+      ? arg + ' → ' + answer
+      : index === 0
+        ? 'Shards が要求を渡します。'
+        : 'この区間には問い合わせがありません。';
+    const title = q?.method ?? (index === 0 ? 'resolve(deps, base)' : method);
+    details[key] = [
+      title,
+      description,
+      q?.method === 'sort_dependencies' ? notes.provider[2] : notes.solver[2],
+    ];
+    let row =
+      box(7, y, 480, 81, 'face', 8) +
+      line(`M75 ${y}v81M419 ${y}v81`, 'lifeline') +
+      txt(38, y + 44, '#' + (index + 1), 'member');
+    if (q) {
+      row +=
+        txt(247, y + 16, title, 'code bold') +
+        txt(247, y + 33, short(arg, 38), 'member') +
+        arrow(`M75 ${y + 40}H419`, 'solid') +
+        box(414, y + 40, 10, 29, 'barline', 0) +
+        txt(247, y + 62, short(answer, 38), 'member') +
+        arrow(`M414 ${y + 69}H75`, 'open', true);
+    } else {
+      row +=
+        txt(247, y + 32, title, 'code bold') +
+        (index === 0 ? arrow(`M419 ${y + 42}H75`, 'solid') : '') +
+        txt(247, y + 62, description, 'small');
+    }
+    parts.push(group(key, row, q?.values[0] === 'false' ? 'coral' : 'mint', title + '　' + description));
+  });
+  return { body: parts.join(''), w: 494, h: 318, selected: 'q' + cursor, details };
+}
+
+export function dockDiagram(id, event, { steps, cursor, frame } = {}) {
+  if (id !== 'activity' && id !== 'sequence') return dockView(diagram(id, event, frame, true));
+  const {
+    w,
+    h,
+    body,
+    selected,
+    details = {},
+  } = id === 'activity' ? smallActivity(event) : exchanges(steps, cursor);
+  return dockView({
+    w,
+    h,
+    selected,
+    lookup: (key) => details[key] ?? notes[key],
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" aria-label="${diagrams[id].name}">${defs}${body}</svg>`,
+  });
+}
+
 function activity() {
   const flow = (d) => arrow(d, 'solid');
   return [
