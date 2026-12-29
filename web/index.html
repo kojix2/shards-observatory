@@ -131,6 +131,11 @@
       <nav id="uml-menu" aria-label="UML 図の種類"></nav>
       <div class="uml-toolbar">
         <h3 id="uml-topic"></h3>
+        <select id="uml-mode" aria-label="コンポーネント図の再生内容" hidden>
+          <option value="solve">依存解決</option>
+          <option value="calls">問い合わせを詳しく</option>
+          <option value="audit">全探索で検証</option>
+        </select>
         <button id="uml-minus" aria-label="縮小">−</button>
         <button id="uml-fit" title="図全体を表示">全体</button>
         <button id="uml-plus" aria-label="拡大">＋</button>
@@ -138,9 +143,16 @@
       <div id="uml-canvas" tabindex="0" role="region" aria-labelledby="uml-topic"></div>
       <div id="uml-steps" hidden>
         <output id="uml-counter" for="uml-time"></output>
+        <button id="uml-play" aria-label="再生">▶</button>
         <button id="uml-back" aria-label="前のイベント"><i data-icon="prev"></i></button>
         <input type="range" id="uml-time" min="0" aria-label="実行記録の位置" />
         <button id="uml-forward" aria-label="次のイベント"><i data-icon="next"></i></button>
+        <select id="uml-speed" aria-label="図の再生速度">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
         <button id="uml-jump">記録へ移動 ↗</button>
       </div>
       <div id="uml-note" aria-live="polite">
@@ -164,6 +176,10 @@
         で記録を移動できます。Space で再生・停止、Shift + ← → で周を移動します。
       </p>
       <h3>UML 図鑑</h3>
+      <p>
+        コンポーネント図では、直近の実行を再生して青い送信元から緑の受信先へデータが渡る様子を追えます。赤は不適合や衝突などを示します。「問い合わせを詳しく」で個々の呼び出しを、「全探索で検証」で検証用
+        Worker の処理を確認できます。再生間隔は説明用です。
+      </p>
       <p>
         上部の「UML」で図を切り替え、図中の要素を選ぶと解説とソースを確認できます。オブジェクト図とアクティビティ図では直近の実行記録をたどれます。「記録へ移動」でその時点を本画面に表示します。
       </p>

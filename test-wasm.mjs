@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { execute } from './web/engine.js';
 import { diagram, diagrams } from './web/uml-diagrams.js';
+import { solveFlow } from './web/component-flow.js';
 import { changedChecks, exclusions, orderSources, orderSummary } from './web/diagnostics.js';
 
 const wasm = await WebAssembly.compile(readFileSync(process.argv[2]));
@@ -13,6 +14,29 @@ const encoder = new TextEncoder();
 async function solve(source, command = 'install', dev = true) {
   const input = encoder.encode(JSON.stringify({ source, command, dev }));
   const data = await execute(wasm, input);
+  if (data.events?.length) {
+    for (const detailed of [false, true]) {
+      const frames = solveFlow(data, JSON.stringify({ source, command, dev }), detailed);
+      assert.equal(frames[0].from, 'app');
+      assert.equal(frames.at(-1).to, 'app');
+      assert.equal(frames.at(-1).alert, Boolean(data.error));
+      assert.deepEqual(
+        [...new Set(frames.map((f) => f.index))],
+        data.events.map((_, i) => i),
+      );
+      if (detailed) {
+        assert.deepEqual(
+          frames.filter((f) => f.transfer === '問合せ').map((f) => f.title),
+          data.events.flatMap((e) => (e.queries ?? []).map((q) => q.method)),
+        );
+      }
+      for (const f of frames) {
+        const { svg, selected } = diagram('components', data.events[f.index], f, detailed);
+        assert.equal(selected, f.to);
+        assert.match(svg, /class="pulse (signal|warning)"/);
+      }
+    }
+  }
   if (compare) {
     const native = JSON.parse(execFileSync('.build/engine', { input }));
     assert.deepEqual(data, native);
@@ -48,6 +72,15 @@ function checkDiagrams(events) {
 }
 const hostile = { name: '"><script>', versions: ['<iframe>'], edges: [], root: true };
 assert.doesNotMatch(diagram('objects', { graph: [hostile] }).svg, /<script>|<iframe>/);
+assert.doesNotMatch(
+  diagram('components', null, {
+    from: 'app',
+    to: 'worker',
+    title: hostile.name,
+    detail: hostile.versions[0],
+  }).svg,
+  /<script>|<iframe>/,
+);
 assert.equal(cases.length, 8);
 let count = 0;
 for (const [index, example] of cases.entries()) {

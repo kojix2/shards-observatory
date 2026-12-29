@@ -1,3 +1,4 @@
+import { parts } from './component-flow.js';
 import { layout } from './layout.js';
 
 // SVG notation shared by the two class views and the behavioural diagrams.
@@ -201,7 +202,7 @@ const arrow = (d, kind = 'open', dash = false) =>
 const label = (x, y, s) => txt(x, y, s, 'caption');
 const group = (id, content, tone = '', title = notes[id][0]) =>
   `<g role="button" tabindex="0" aria-label="${esc(title).replaceAll('"', '&quot;')}" data-node="${id}" class="item ${tone}"><title>${esc(title)}</title>${content}</g>`;
-const defs = `<defs>${['open', 'triangle', 'solid'].map((k) => `<marker id="uml-${k}" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1L10 6L1 11${k === 'open' ? '' : 'Z'}" stroke="#536d78" stroke-width="1.5" fill="${k === 'triangle' ? 'white' : k === 'solid' ? '#536d78' : 'none'}"/></marker>`).join('')}</defs>`;
+const defs = `<defs>${['signal', 'warning'].map((name) => `<marker id="uml-${name}" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path class="${name}" d="M0 0L11 6L0 12Z"/></marker>`).join('')}${['open', 'triangle', 'solid'].map((k) => `<marker id="uml-${k}" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1L10 6L1 11${k === 'open' ? '' : 'Z'}" stroke="#536d78" stroke-width="1.5" fill="${k === 'triangle' ? 'white' : k === 'solid' ? '#536d78' : 'none'}"/></marker>`).join('')}</defs>`;
 function type(id, x, y, w, name, fields = [], methods = [], tone = '', stereo = '') {
   const head = stereo ? 52 : 34;
   const h =
@@ -576,42 +577,138 @@ function usecases() {
     label(585, 452, '[不一致あり]'),
   ].join('');
 }
-function components() {
-  const component = (id, x, y, w, name, sub, tone) =>
-    group(
-      id,
-      box(x, y, w, 89) +
-        txt(x + w / 2, y + 24, '«component»', 'small') +
-        txt(x + w / 2, y + 48, name, 'bold') +
-        txt(x + w / 2, y + 71, sub, 'member'),
-      tone,
+// Routes are lists of points so a reply can travel the same route backwards.
+const wide = {
+  half: 125,
+  centers: {
+    app: [155, 72],
+    worker: [500, 72],
+    wasi: [845, 72],
+    audit: [155, 265],
+    resolution: [500, 265],
+    solver: [845, 265],
+    reference: [155, 454],
+  },
+  channels: [
+    ['app', 'worker', '280 72,375 72', '入力', 327, 56],
+    ['worker', 'wasi', '625 72,720 72', 'execute', 672, 56],
+    ['app', 'audit', '155 122,155 215', '検証', 123, 175],
+    ['audit', 'reference', '155 315,155 404', '列挙', 122, 365],
+    ['audit', 'wasi', '246 215,246 168,764 168,764 122', '再実行', 500, 154],
+    ['wasi', 'solver', '845 122,845 215', 'Wasm', 894, 175],
+    ['solver', 'resolution', '720 265,625 265', 'resolve', 672, 249],
+  ],
+};
+const narrow = {
+  half: 93,
+  centers: {
+    app: [119, 62],
+    worker: [360, 62],
+    wasi: [360, 207],
+    audit: [119, 207],
+    reference: [119, 352],
+    solver: [360, 352],
+    resolution: [360, 502],
+  },
+  channels: [
+    ['app', 'worker', '212 62,267 62', '入力', 239, 49],
+    ['worker', 'wasi', '360 112,360 157', 'execute', 406, 140],
+    ['app', 'audit', '119 112,119 157', '検証', 153, 140],
+    ['audit', 'reference', '119 257,119 302', '列挙', 153, 285],
+    ['audit', 'wasi', '212 207,267 207', '再実行', 239, 195],
+    ['wasi', 'solver', '360 257,360 302', 'Wasm', 400, 285],
+    ['solver', 'resolution', '360 402,360 452', 'resolve', 409, 431],
+  ],
+};
+function components(frame, compact) {
+  const { centers, channels, half } = compact ? narrow : wide;
+  const { from, to, alert } = frame ?? {};
+  const active = alert ? 'warning' : 'signal';
+  const pieces = compact
+    ? [
+        box(239, 291, 229, 274, 'zone mint', 12),
+        txt(119, 489, 'engine.wasm', 'code bold'),
+        txt(119, 514, 'Crystal', 'small'),
+        arrow('M177 501H239', 'open', true),
+      ]
+    : [
+        box(338, 187, 657, 170, 'zone mint', 12),
+        txt(362, 342, 'engine.wasm', 'member', 'start'),
+        txt(972, 342, 'Crystal', 'small', 'end'),
+      ];
+  function connection(d) {
+    return `<path class="link ${active}" d="${d}" marker-end="url(#uml-${active})"/><path d="${d}" pathLength="100" class="pulse ${active}"/>`;
+  }
+  for (const [a, b, route, name, x, y] of channels) {
+    const forward = from === a && to === b;
+    const backward = from === b && to === a;
+    const points = route.split(',');
+    const path = 'M' + (backward ? points.reverse() : points).join('L');
+    const operation =
+      (forward || backward) && frame.transfer ? frame.transfer : backward ? '応答' : name;
+    pieces.push(
+      forward || backward ? connection(path) : arrow(path, 'open', true),
+      label(x, y, operation),
     );
-  return [
-    component('app', 334, 17, 332, '編集・再生・図鑑', 'app.js  /  uml.js', 'mint'),
-    component('worker', 45, 185, 245, '依存解決', 'worker.js', 'blue'),
-    component('audit', 377, 185, 245, '検証・反例縮小', 'audit-worker.js', 'blue'),
-    component('reference', 710, 185, 245, '全探索', 'reference.js', 'amber'),
-    component('wasi', 45, 378, 577, 'WASI アダプター', 'engine.js  /  browser_wasi_shim', 'blue'),
-    component('wasm', 710, 378, 245, 'Shards × Molinillo', 'engine.wasm', 'mint'),
-    arrow('M395 106V142H168V185', 'open', true),
-    label(244, 132, 'solver.js'),
-    arrow('M500 106V185', 'open', true),
-    label(566, 146, 'audit-view.js'),
-    arrow('M622 228H710', 'open', true),
-    label(667, 212, 'audit.js'),
-    arrow('M168 274V378', 'open', true),
-    label(168, 328, 'execute()'),
-    arrow('M500 274V378', 'open', true),
-    label(500, 328, 'execute()'),
-    arrow('M622 423H710', 'open', true),
-    label(666, 408, 'WASI'),
+  }
+  for (const [key, [x, y]] of Object.entries(centers)) {
+    const [name, file] = parts[key];
+    const receiving = key === to;
+    const tone = receiving ? (alert ? 'coral' : 'mint') : key === from ? 'blue' : 'idle';
+    let status = '«component»';
+    if (receiving) status = from === to ? '処理中' : '受信';
+    else if (key === from) status = '送信';
+    pieces.push(
+      group(
+        key,
+        box(x - half, y - 50, half * 2, 100, 'face', 9) +
+          txt(x, y - 25, status, 'small') +
+          txt(x, y + 3, name, 'heading bold') +
+          txt(x, y + 30, file, 'member'),
+        tone,
+      ),
+    );
+  }
+  if (from && from === to) {
+    const [x, y] = centers[to];
+    pieces.push(connection(`M${x - half} ${y + 22}h-19v-44h19`));
+  }
+  const route = from === to ? parts[to]?.[0] : parts[from][0] + '  →  ' + parts[to][0];
+  pieces.push(
+    compact ? '<g transform="translate(-324 184)">' : '<g>',
+    box(338, 395, compact ? 448 : 640, 116, 'readout', 9),
+    txt(361, 423, route || 'コンポーネント間の通信', 'readout-route', 'start'),
     txt(
-      500,
-      502,
-      '破線 → 利用する部品　　各 Worker は独立した環境で engine.wasm を実行します。',
-      'small',
+      compact ? 765 : 952,
+      423,
+      compact ? '模式再生' : '記録の再生  /  時間は模式的',
+      'readout-time',
+      'end',
     ),
-  ].join('');
+    txt(
+      361,
+      456,
+      short(frame?.title || '依存解決・全探索の流れ', compact ? 22 : 30),
+      'readout-title',
+      'start',
+    ),
+    txt(
+      361,
+      486,
+      short(
+        frame?.detail || '実行記録を読み込むと、送信元と受信先が順番に点灯します。',
+        compact ? 27 : 40,
+      ),
+      'readout-text',
+      'start',
+    ),
+  );
+  return {
+    body: pieces.join('') + '</g>',
+    w: compact ? 474 : 1000,
+    h: compact ? 708 : 525,
+    selected: to,
+  };
 }
 function deployment() {
   const node = (x, y, w, h, s) =>
@@ -750,7 +847,8 @@ export const diagrams = {
   usecases: { name: 'ユースケース図', topic: '開発者ができること', render: usecases, initial: 'order' },
   components: {
     name: 'コンポーネント図',
-    topic: '画面と 2 つの Worker',
+    topic: '処理の流れ',
+    live: true,
     render: components,
     initial: 'worker',
   },
@@ -761,7 +859,7 @@ export const diagrams = {
     initial: 'pages',
   },
 };
-export function diagram(id, event) {
+export function diagram(id, event, frame, compact = false) {
   const { topic, render, initial } = diagrams[id];
   const {
     body,
@@ -771,7 +869,9 @@ export function diagram(id, event) {
     selected = initial,
   } = id === 'objects'
     ? render(event)
-    : { body: render(), selected: id === 'activity' ? event?.kind : initial };
+    : id === 'components'
+      ? render(frame, compact)
+      : { body: render(), selected: id === 'activity' ? event?.kind : initial };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" aria-label="${topic}">${defs}${body}</svg>`;
   return { svg, w, h, selected, lookup: (key) => details[key] ?? notes[key] };
 }

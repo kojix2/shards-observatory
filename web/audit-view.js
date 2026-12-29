@@ -1,3 +1,5 @@
+import { requestAudit } from './audit-client.js';
+
 const $ = (id) => document.getElementById(id);
 const esc = (x) => String(x).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const format = (s) =>
@@ -205,44 +207,27 @@ function render(report) {
 }
 
 export function setupAudit(replay) {
-  let worker, timer, report, savedBody;
-  function stop() {
-    clearTimeout(timer);
-    worker?.terminate();
-    worker = null;
-  }
-  function error(message) {
-    stop();
-    content.textContent = '判定不能　' + message;
-  }
+  let cancel, report;
   $('close-audit').onclick = () => dialog.close();
-  dialog.onclose = stop;
+  dialog.onclose = () => cancel?.();
   function open(recording, body) {
     dialog.showModal();
-    if (report && body === savedBody) {
-      content.innerHTML = render(report);
-      return;
-    }
     report = null;
-    savedBody = body;
-    const { command, dev } = JSON.parse(body);
     content.innerHTML =
       '<div class="working"><span role="status">全解を列挙中…</span><button>中止</button></div>';
     content.querySelector('button').onclick = () => dialog.close();
-    worker = new Worker(new URL('./audit-worker.js', import.meta.url), { type: 'module' });
-    timer = setTimeout(() => error('検証時間が30秒を超えました。入力を小さくしてください。'), 30000);
-    worker.onerror = (e) => error(e.message || 'ワーカーを起動できません。');
-    worker.onmessage = ({ data }) => {
-      if (data.error) return error(data.error);
-      if (data.progress) {
-        content.querySelector('[role=status]').textContent = data.progress;
-        return;
-      }
-      stop();
-      report = data.report;
-      content.innerHTML = render(report);
-    };
-    worker.postMessage({ recording, options: { command, dev } });
+    cancel = requestAudit(recording, body, {
+      progress(message) {
+        content.querySelector('[role=status]').textContent = message;
+      },
+      error(message) {
+        content.textContent = '判定不能　' + message;
+      },
+      done(result) {
+        report = result;
+        content.innerHTML = render(report);
+      },
+    });
   }
   content.onclick = async (evt) => {
     const button = evt.target.closest('button');

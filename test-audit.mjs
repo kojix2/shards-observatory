@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execute } from './web/engine.js';
 import { audit, variations, yaml } from './web/audit.js';
+import { auditFlow } from './web/component-flow.js';
+import { diagram } from './web/uml-diagrams.js';
 import { enumerate, losses, matches, verdict } from './web/reference.js';
 
 const wasm = await WebAssembly.compile(readFileSync('web/engine.wasm'));
@@ -11,6 +13,19 @@ const run = (source) => execute(wasm, new TextEncoder().encode(JSON.stringify({ 
 const verify = async (source, limits) => audit(await run(source), options, run, undefined, limits);
 const fixture = examples.find((e) => e.id === 'pr15').source;
 const report = await verify(fixture);
+const flow = auditFlow(report);
+assert.equal(flow[0].from, 'app');
+assert.equal(flow.at(-1).to, 'app');
+assert.ok(flow.some((f) => f.to === 'reference'));
+assert.ok(flow.some((f) => f.alert && f.detail.includes('LOOP 3　解 1 → 0')));
+assert.equal(flow.filter((f) => f.from === 'audit' && f.to === 'wasi').length, 2);
+for (const f of flow) {
+  for (const compact of [false, true]) {
+    const view = diagram('components', null, f, compact);
+    assert.equal(view.selected, f.to);
+    assert.match(view.svg, /class="pulse (signal|warning)"/);
+  }
+}
 assert.equal(report.orderDependent, true);
 assert.deepEqual(
   report.rows.map((r) => r.code),
@@ -58,6 +73,7 @@ const partial = await verify(fixture, { nodes: 2 });
 assert.ok(partial.reference.limit);
 assert.equal(partial.rows[0].code, 'unknown');
 assert.equal(partial.minimal, null);
+assert.ok(!auditFlow(partial).some((f) => f.to === 'wasi'));
 assert.equal(verdict(report.reference, { invalid: 'timeout' }), 'unknown');
 assert.equal(verdict(report.reference, { events: [{ kind: 'final' }], order: [] }), 'invalid');
 assert.equal((await verify('catalog: {}')).rows[0].code, 'valid');

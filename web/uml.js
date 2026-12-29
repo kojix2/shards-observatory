@@ -1,10 +1,13 @@
+import { kinds } from './events.js';
+import { solveFlow, auditFlow } from './component-flow.js';
+import { requestAudit } from './audit-client.js';
 import { diagram, diagrams } from './uml-diagrams.js';
 import { exclusions, changedChecks } from './diagnostics.js';
 
 const $ = (id) => document.getElementById('uml-' + id);
 const dialog = document.getElementById('uml');
 
-export function setupUml({ events, position, stop, go, kinds }) {
+export function setupUml({ events, position, stop, go, recording, body, showReport }) {
   const canvas = $('canvas'),
     time = $('time'),
     menu = $('menu');
@@ -35,13 +38,20 @@ export function setupUml({ events, position, stop, go, kinds }) {
     if (event.kind === 'conflict' && event.target === -1) return '復元先なし。';
     return event.req ? event.req + '　' : '';
   }
-  function select(key) {
+  function select(key, inspect = false) {
     const [name, description, url] = drawing.lookup(key);
     $('name').textContent = name;
     const event = trace[at];
     const current = id === 'activity' && event && key === event.kind;
     const detail = current ? observation(event) : '';
-    $('description').textContent = detail + description;
+    const frame = components() ? frames[cursor] : undefined;
+    let explanation = detail + description;
+    if (frame && key === frame.to && !inspect) {
+      explanation = frame.title + '　' + frame.detail;
+      if (frame.from === 'resolution' && frame.to === 'resolution')
+        explanation = observation(event) + kinds[event.kind][1] + '。';
+    }
+    $('description').textContent = explanation;
     $('note').scrollTop = 0;
     $('source').href = url;
     canvas
@@ -52,13 +62,20 @@ export function setupUml({ events, position, stop, go, kinds }) {
     if (!dialog.open || !drawing) return;
     const { w, h } = drawing;
     const fit = Math.min((canvas.clientWidth - 10) / w, (canvas.clientHeight - 10) / h, 1.5);
-    scale = zoom === 0 ? fit : (zoom ?? Math.max(0.82, fit));
+    scale =
+      zoom === 0
+        ? fit
+        : (zoom ?? Math.max(components() ? Math.min(0.68, (canvas.clientWidth - 10) / w) : 0.82, fit));
     const svg = canvas.firstElementChild;
     svg.style.width = w * scale + 'px';
     svg.style.height = h * scale + 'px';
     $('minus').disabled = scale <= 0.24;
     $('plus').disabled = scale >= 3;
   }
+  const portrait = matchMedia('(max-width: 660px)');
+  portrait.addEventListener('change', () => {
+    if (dialog.open && components()) render();
+  });
   new ResizeObserver(resize).observe(canvas);
   function magnify(factor) {
     const x = (canvas.scrollLeft + canvas.clientWidth / 2) / scale;
@@ -70,19 +87,70 @@ export function setupUml({ events, position, stop, go, kinds }) {
   $('minus').onclick = () => magnify(1 / 1.25);
   $('plus').onclick = () => magnify(1.25);
   $('fit').onclick = () => magnify(0);
+  const mode = $('mode');
+  const play = $('play');
+  const speed = $('speed');
+  let frames = [],
+    cursor = 0,
+    timer,
+    cancelAudit;
+  const components = () => id === 'components';
+  const checking = () => components() && mode.value === 'audit';
+  const length = () => (components() ? frames.length : trace.length);
+  const currentStep = () => (components() ? cursor : at);
+
+  function pause() {
+    clearInterval(timer);
+    timer = undefined;
+    play.textContent = '▶';
+    play.setAttribute('aria-label', '再生');
+    canvas.classList.remove('playing');
+  }
+  function seek(n) {
+    if (n < 0 || n >= length()) return;
+    if (components()) {
+      cursor = n;
+      at = frames[n].index ?? at;
+    } else at = n;
+    render();
+    if (n === length() - 1) pause();
+  }
+  function start() {
+    pause();
+    if (length() < 2) return;
+    if (currentStep() === length() - 1) seek(0);
+    const delay = 1350 / Number(speed.value);
+    canvas.style.setProperty('--travel', delay * 0.77 + 'ms');
+    canvas.classList.add('playing');
+    play.textContent = 'Ⅱ';
+    play.setAttribute('aria-label', '一時停止');
+    timer = setInterval(() => seek(currentStep() + 1), delay);
+  }
   function render() {
     const event = trace[at];
-    const live = diagrams[id].live && event;
+    const frame = components() ? frames[cursor] : undefined;
+    const live = diagrams[id].live && length() > 0;
     $('steps').hidden = !live;
     if (live) {
-      time.max = trace.length - 1;
-      time.value = at;
-      $('counter').textContent =
-        `${at + 1}/${trace.length} · ${event.loop ? 'LOOP ' + event.loop : 'START'} · ${kinds[event.kind][0]}`;
-      $('back').disabled = at === 0;
-      $('forward').disabled = at === trace.length - 1;
+      const n = currentStep();
+      time.max = length() - 1;
+      time.value = n;
+      const loop = event.loop ? 'LOOP ' + event.loop : 'START';
+      const phase = checking()
+        ? '全探索'
+        : components()
+          ? cursor < 4
+            ? '入力'
+            : cursor >= length() - 4
+              ? '出力'
+              : loop
+          : loop + ' · ' + kinds[event.kind][0];
+      $('counter').textContent = `${n + 1}/${length()} · ${phase}`;
+      $('back').disabled = n === 0;
+      $('forward').disabled = n === length() - 1;
+      $('jump').textContent = checking() ? '検証結果へ ↗' : '記録へ移動 ↗';
     }
-    drawing = diagram(id, event);
+    drawing = diagram(id, event, frame, portrait.matches);
     canvas.innerHTML = drawing.svg;
     select(drawing.selected);
     resize();
@@ -91,14 +159,49 @@ export function setupUml({ events, position, stop, go, kinds }) {
       if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
+  function cancel() {
+    pause();
+    cancelAudit?.();
+    cancelAudit = undefined;
+  }
+  function begin(framesToShow) {
+    frames = framesToShow;
+    seek(0);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start();
+  }
+  function loadFlow() {
+    cancel();
+    frames = [];
+    if (!trace.length) return render();
+    if (!checking()) {
+      begin(solveFlow(recording(), body(), mode.value === 'calls'));
+      return;
+    }
+    render();
+    const status = (message) => {
+      $('name').textContent = '全探索で検証';
+      $('description').textContent = message;
+    };
+    status('全解を列挙中…　別の図に切り替えると中止します。');
+    cancelAudit = requestAudit(recording(), body(), {
+      done: (report) => begin(auditFlow(report)),
+      progress: status,
+      error: (message) => status('判定不能　' + message),
+    });
+  }
+  mode.onchange = loadFlow;
   function show(key) {
+    cancel();
     id = key;
+    mode.hidden = !components();
+    frames = [];
     zoom = undefined;
     for (const [name, button] of buttons) button.setAttribute('aria-pressed', name === id);
     buttons.get(id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
     $('topic').textContent = diagrams[id].topic;
     canvas.scrollTo(0, 0);
-    render();
+    if (components()) loadFlow();
+    else render();
     // A scenario fragment such as #pr15 must survive opening the atlas.
     if (!location.hash || location.hash.startsWith('#uml')) history.replaceState(null, '', '#uml/' + id);
   }
@@ -116,35 +219,54 @@ export function setupUml({ events, position, stop, go, kinds }) {
   document.getElementById('open-uml').onclick = () => open(id);
   $('close').onclick = () => dialog.close();
   dialog.onclose = () => {
+    cancel();
+    frames = [];
+    mode.value = 'solve';
     if (location.hash.startsWith('#uml/'))
       history.replaceState(null, '', location.pathname + location.search);
     trace = [];
   };
   canvas.onclick = (e) => {
     const node = e.target.closest('[data-node]');
-    if (node) select(node.dataset.node);
+    if (node) {
+      pause();
+      select(node.dataset.node, true);
+    }
   };
   canvas.onkeydown = (e) => {
     if (e.target.dataset.node && ['Enter', ' '].includes(e.key)) {
       e.preventDefault();
-      select(e.target.dataset.node);
+      pause();
+      select(e.target.dataset.node, true);
     }
   };
-  $('back').onclick = () => {
-    at--;
-    render();
+  play.onclick = () => (timer ? pause() : start());
+  speed.onchange = () => {
+    if (timer) start();
   };
-  $('forward').onclick = () => {
-    at++;
-    render();
+  const move = (n) => {
+    pause();
+    seek(n);
   };
-  time.oninput = () => {
-    at = Number(time.value);
-    render();
+  $('back').onclick = () => move(currentStep() - 1);
+  $('forward').onclick = () => move(currentStep() + 1);
+  time.oninput = () => move(Number(time.value));
+  time.onpointerdown = pause;
+  canvas.onfocusin = pause;
+  dialog.onkeydown = (e) => {
+    if ($('steps').hidden || e.target.matches('select,input') || e.altKey || e.metaKey || e.ctrlKey)
+      return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      move(currentStep() + (e.key === 'ArrowLeft' ? -1 : 1));
+    }
   };
   $('jump').onclick = () => {
+    pause();
     dialog.close();
-    if (trace === events()) go(at);
+    if (trace !== events()) return;
+    if (checking()) showReport();
+    else go(at);
   };
   return {
     openLink,
@@ -153,7 +275,8 @@ export function setupUml({ events, position, stop, go, kinds }) {
       if (!dialog.open) return;
       trace = events();
       at = position();
-      if (diagrams[id].live) render();
+      if (components()) loadFlow();
+      else if (diagrams[id].live) render();
     },
   };
 }

@@ -1,3 +1,4 @@
+import { kinds } from './events.js';
 import { draw } from './graph.js';
 import { solve } from './solver.js';
 import { setupAudit } from './audit-view.js';
@@ -31,16 +32,6 @@ function icon(name) {
 }
 document.querySelectorAll('[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)));
 
-const kinds = {
-  input: ['入力', 'Shards が要求とロックを準備', 'solve', 97],
-  start: ['開始', '直接依存をグラフに登録', 'push_initial_state', 295],
-  try: ['試行', '候補の束を一つ取り出す', 'pop_possibility_state', 39],
-  activate: ['仮採用', '候補束を頂点に置く', 'activate_new_spec', 740],
-  filter: ['絞込', '二つの要求の共通部分を保持', 'filtered_possibility_set', 724],
-  conflict: ['衝突', '衝突の原因をたどる', 'build_details_for_unwind', 337],
-  rewind: ['復元', '選択を巻き戻す', 'unwind_for_conflict', 309],
-  final: ['確定', 'すべての要求を満たす版を確定', 'resolve_activated_specs', 229],
-};
 const sets = (values) => (values?.length ? '{ ' + values.join(', ') + ' }' : '∅');
 const groups = (frame) => frame?.sets.map(sets).join(' → ') || '∅';
 const candidate = (e) => e.stack?.at(-1)?.sets[0] ?? [];
@@ -584,7 +575,15 @@ function loadExample() {
   setCommand('install');
   return run(true);
 }
-const uml = setupUml({ events, position: () => index, stop, go, kinds });
+const uml = setupUml({
+  events,
+  position: () => index,
+  stop,
+  go,
+  recording: () => result,
+  body: () => lastInput,
+  showReport: () => openAudit(result, lastInput),
+});
 const openAudit = setupAudit(async (source, at, findings) => {
   stop();
   if (!source) {
